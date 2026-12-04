@@ -68,6 +68,26 @@ jobs:
     - run: mix format --check-formatted
     - run: mix test --warnings-as-errors
 
+  # Sobelow over each package, at the gate Alternera's CI kept for them
+  # before they moved here: medium threshold, failing on a high finding.
+  sobelow:
+    name: Sobelow
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v5
+    - uses: erlef/setup-beam@v1
+      with:
+        otp-version: "29.1.2"
+        elixir-version: "1.20.4-otp-29"
+    - run: mix archive.install hex sobelow --force
+    - name: Scan each package
+      run: |
+        for project in alternera_plugin_sdk alternera_ui_kit alternera_plugin_editor alternera_resource_sdk alternera_resource_ui example_plugin; do
+          echo "::group::$project"
+          (cd "$project" && mix sobelow --threshold medium --exit=high --skip -i Config.CSP,Config.HTTPS --compact) || exit 1
+          echo "::endgroup::"
+        done
+
   # What `mix hex.build` would publish, with the siblings named by version
   # as on Hex: catches missing files or metadata before a release.
   package:

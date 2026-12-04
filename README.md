@@ -21,6 +21,10 @@ editor and its own tests on the SDK's kit.
 
 ## Using them
 
+The packages go to Hex with Alternera's 0.9.0 release. Until then this
+repository is private, and only those with read access can fetch them, by
+git at the release tag (`tag: "v0.9.0", subdir: "<package>"`).
+
 ```elixir
 {:alternera_plugin_sdk, "~> 0.9.0"},
 {:alternera_plugin_editor, "~> 0.9.0"}
@@ -42,12 +46,31 @@ The resource packages' tests need a Postgres on localhost (user and password
 `postgres`, or `DATABASE_HOST`).
 
 A change to a contract usually goes with a change to the proxy. Alternera
-names these packages by Hex version, and takes them from a checkout of this
-repository instead when `ALTERNERA_SDK_PATH` points at it:
+names these packages by release (the `sdk/1` helper in its `mix.exs`), and
+takes them from a checkout of this repository instead when
+`ALTERNERA_SDK_PATH` holds its absolute path. From Alternera's checkout:
 
 ```bash
-ALTERNERA_SDK_PATH=../alternera-sdk mix deps.get
+export ALTERNERA_SDK_PATH="$HOME/projects/10e/alternera-sdk"
 ```
+
+```bash
+mix deps.get && mix test
+```
+
+This repository's CI runs only the packages' own tests. The tests that run
+plugins through real pipelines, and the rule that the SDK calls nothing of
+the proxy (`test/alternera/plugin/sdk_dependencies_test.exs`,
+`test/alternera/plugin_contract_test.exs`), are in Alternera's repository: run
+its suite against a change here, as above, before tagging a release.
+
+## Releasing
+
+1. Run Alternera's tests against `main` here (above).
+2. Bump `@version` in the five `mix.exs` files and tag `v<version>`.
+3. In Alternera, change the tag in every `sdk/1` (the root `mix.exs`, each
+   package under `packages/`, `examples/my_script`); a test there fails if
+   they disagree.
 
 ## Publishing
 
