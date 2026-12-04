@@ -1,18 +1,23 @@
 # alternera_plugin_editor
 
-What a plugin's step editor builds on: `Alternera.Plugin.Editor`, which
-holds the way back to the pipeline editor, the props every step editor gets
-and `<.icon>`. It is apart from `alternera_plugin_sdk` so that the runtime SDK
-keeps Jason as its only dependency; a plugin that brings a step editor depends
-on both.
+What an [Alternera](https://github.com/10e-ab/alternera) plugin's step
+editor builds on: `Alternera.Plugin.Editor`, which holds the way back to the
+pipeline editor, the props every step editor gets and `<.icon>`. It is apart
+from `alternera_plugin_sdk` so that the runtime SDK stays free of LiveView; a
+plugin that brings a step editor depends on both.
+
+    {:alternera_plugin_sdk, "~> 0.9.0"},
+    {:alternera_plugin_editor, "~> 0.9.0"}
 
 A step editor is a LiveComponent, and the plugin's `editor/0` returns its
-module. Tailwind scans `packages/*/lib`, so a utility class or a `hero-*` icon
-named in a package is generated like one named in the proxy.
+module. The proxy's `mix alternera.plugin_assets` adds a plugin package's
+`lib` to Tailwind's sources and bundles its colocated hooks, so a utility
+class or a `hero-*` icon named in a package is generated like one named in
+the proxy.
 
-The tests live in the proxy's `test/` tree.
-`test/alternera/plugin/sdk_dependencies_test.exs` holds the rule that
-this package calls nothing of the proxy, and
+The tests live in Alternera's repository:
+`test/alternera/plugin/sdk_dependencies_test.exs` holds the rule that this
+package calls nothing of the proxy, and
 `test/alternera_web/live/pipelines_live/plugin_editor_test.exs` keeps the
 props equal to what the pipeline editor passes.
 

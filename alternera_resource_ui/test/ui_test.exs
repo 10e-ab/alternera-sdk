@@ -24,11 +24,15 @@ defmodule Alternera.Resource.UITest do
     {:ok, tenant: tenant, admin: admin, ctx: ui_ctx(tenant, admin, resource: Gadget)}
   end
 
-  resource_ui_contract UISample
+  resource_ui_contract(UISample)
 
   defp gadget!(ctx, code, attrs \\ %{}) do
     Gadget
-    |> Ash.Changeset.for_create(:create, Map.merge(%{code: code, name: "G #{code}"}, attrs), Alternera.Resource.UI.opts(ctx))
+    |> Ash.Changeset.for_create(
+      :create,
+      Map.merge(%{code: code, name: "G #{code}"}, attrs),
+      Alternera.Resource.UI.opts(ctx)
+    )
     |> Ash.create!()
   end
 
@@ -42,33 +46,33 @@ defmodule Alternera.Resource.UITest do
     test "names a module of the wrong kind or none" do
       # The compile warns of protocols consolidated before it; not ours.
       ExUnit.CaptureIO.with_io(:stderr, fn ->
-      Code.compile_string("""
-      defmodule Alternera.Resource.UITest.Bad do
-        use Alternera.Resource,
-          domain: Alternera.Resource.UISample,
-          id: "bad_ui",
-          table: "bad_uis",
-          validate_domain_inclusion?: false
+        Code.compile_string("""
+        defmodule Alternera.Resource.UITest.Bad do
+          use Alternera.Resource,
+            domain: Alternera.Resource.UISample,
+            id: "bad_ui",
+            table: "bad_uis",
+            validate_domain_inclusion?: false
 
-        alternera_resource do
-          label "Bad"
-          list_fields [:code]
-          ui do
-            screen Alternera.Resource.UISample.WeightCell
-            cell :code, Alternera.Resource.UITest.NotUI
+          alternera_resource do
+            label "Bad"
+            list_fields [:code]
+            ui do
+              screen Alternera.Resource.UISample.WeightCell
+              cell :code, Alternera.Resource.UITest.NotUI
+            end
+          end
+
+          attributes do
+            uuid_primary_key :id
+            attribute :code, :string, public?: true
+          end
+
+          actions do
+            defaults [:read]
           end
         end
-
-        attributes do
-          uuid_primary_key :id
-          attribute :code, :string, public?: true
-        end
-
-        actions do
-          defaults [:read]
-        end
-      end
-      """)
+        """)
       end)
 
       assert [screen, cell] = Check.resource_problems(Alternera.Resource.UITest.Bad)
@@ -121,15 +125,29 @@ defmodule Alternera.Resource.UITest do
       b = gadget!(ctx, "B")
 
       assert %{status: :ok, message: "Reweigh: 2 of 2 done"} =
-               run_ui_action(Gadget, :reweigh, {:selection, [a, b]}, %{weight: Decimal.new(3)}, ctx)
+               run_ui_action(
+                 Gadget,
+                 :reweigh,
+                 {:selection, [a, b]},
+                 %{weight: Decimal.new(3)},
+                 ctx
+               )
 
       assert %{status: :error, failed: [%{key: "A"}, %{key: "B"}]} =
-               run_ui_action(Gadget, :reweigh, {:selection, [a, b]}, %{weight: Decimal.new(-1)}, ctx)
+               run_ui_action(
+                 Gadget,
+                 :reweigh,
+                 {:selection, [a, b]},
+                 %{weight: Decimal.new(-1)},
+                 ctx
+               )
     end
 
     test "a viewer who may not write runs only read-only actions", %{tenant: tenant, ctx: ctx} do
       gadget = gadget!(ctx, "A")
-      viewer = ui_ctx(tenant, SdkHost.actor([tenant], :log_viewer), resource: Gadget, can_write?: false)
+
+      viewer =
+        ui_ctx(tenant, SdkHost.actor([tenant], :log_viewer), resource: Gadget, can_write?: false)
 
       refute Actions.offered?(action(:deactivate), gadget, viewer)
       assert %{status: :error} = run_ui_action(Gadget, :deactivate, {:record, gadget}, viewer)
@@ -138,7 +156,9 @@ defmodule Alternera.Resource.UITest do
 
     test "the policies still decide when can_write? is wrong", %{tenant: tenant, ctx: ctx} do
       gadget = gadget!(ctx, "A")
-      viewer = ui_ctx(tenant, SdkHost.actor([tenant], :log_viewer), resource: Gadget, can_write?: true)
+
+      viewer =
+        ui_ctx(tenant, SdkHost.actor([tenant], :log_viewer), resource: Gadget, can_write?: true)
 
       assert %{status: :error, message: "Deactivate failed: " <> _} =
                run_ui_action(Gadget, :deactivate, {:record, gadget}, viewer)
@@ -167,7 +187,11 @@ defmodule Alternera.Resource.UITest do
       assert has_element?(view, "#subject-table tr", "G A")
       assert has_element?(view, "button[phx-value-action=deactivate]")
       # Only A is active, so only A offers Deactivate.
-      assert view |> element("#subject-table") |> render() |> String.split("Deactivate") |> length() == 2
+      assert view
+             |> element("#subject-table")
+             |> render()
+             |> String.split("Deactivate")
+             |> length() == 2
     end
 
     test "keeps its params and title through the host", %{ctx: ctx} do
@@ -352,10 +376,23 @@ defmodule Alternera.Resource.UITest do
   end
 
   test "a cell and a view render with their assigns", %{ctx: ctx} do
-    assert render_component(&UISample.WeightCell.render/1, value: 3, record: nil, field: :weight, ctx: ctx) =~
+    assert render_component(&UISample.WeightCell.render/1,
+             value: 3,
+             record: nil,
+             field: :weight,
+             ctx: ctx
+           ) =~
              "3 kg"
 
-    html = render_component(UISample.CardsView, id: "v", records: [gadget!(ctx, "Q")], ctx: ctx, count: 1, truncated?: false)
+    html =
+      render_component(UISample.CardsView,
+        id: "v",
+        records: [gadget!(ctx, "Q")],
+        ctx: ctx,
+        count: 1,
+        truncated?: false
+      )
+
     assert html =~ "Q"
   end
 end

@@ -316,7 +316,7 @@ defmodule Alternera.Plugin.Editor do
   end
 
   # The look a step editor draws with is the UI kit's
-  # (`packages/alternera_ui_kit`), which a resource package's UI shares; an
+  # (`alternera_ui_kit`), which a resource package's UI shares; an
   # editor keeps importing it from here. A delegated component keeps its
   # attribute defaults, which the kit's function applies.
 

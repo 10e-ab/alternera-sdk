@@ -61,7 +61,10 @@ defmodule Alternera.Resource.ExtensionTest do
     assert %{public?: true} = Ash.Resource.Info.calculation(Part, :thing_code)
 
     for action <- [:create, :update],
-        do: assert(Enum.any?(Ash.Resource.Info.action(Part, action).arguments, &(&1.name == :thing_code)))
+        do:
+          assert(
+            Enum.any?(Ash.Resource.Info.action(Part, action).arguments, &(&1.name == :thing_code))
+          )
 
     tenant = Test.create_tenant!()
     opts = [tenant: tenant, actor: Host.actor([tenant])]
@@ -87,6 +90,7 @@ defmodule Alternera.Resource.ExtensionTest do
     tenant = Test.create_tenant!()
     viewer = Host.actor([tenant], :viewer)
     admin = Host.actor([tenant])
+
     run = fn name, input, actor ->
       Thing
       |> Ash.ActionInput.for_action(name, input, tenant: tenant, actor: actor)
@@ -104,7 +108,10 @@ defmodule Alternera.Resource.ExtensionTest do
 
     thing =
       Thing
-      |> Ash.Changeset.for_create(:create, %{code: "PARENT", name: "x"}, tenant: tenant, actor: actor)
+      |> Ash.Changeset.for_create(:create, %{code: "PARENT", name: "x"},
+        tenant: tenant,
+        actor: actor
+      )
       |> Ash.create!()
 
     Part
@@ -123,7 +130,10 @@ defmodule Alternera.Resource.ExtensionTest do
 
     thing =
       Thing
-      |> Ash.Changeset.for_create(:create, %{code: "OLD", name: "x"}, tenant: tenant, actor: actor)
+      |> Ash.Changeset.for_create(:create, %{code: "OLD", name: "x"},
+        tenant: tenant,
+        actor: actor
+      )
       |> Ash.create!()
 
     assert_received {:resource_changed, ^tenant, "sample.thing", "OLD"}
@@ -136,7 +146,11 @@ defmodule Alternera.Resource.ExtensionTest do
     assert_received {:resource_changed, ^tenant, "sample.thing", "OLD"}
     assert_received {:resource_changed, ^tenant, "sample.thing", "NEW"}
 
-    :ok = thing |> Ash.Changeset.for_destroy(:destroy, %{}, tenant: tenant, actor: actor) |> Ash.destroy()
+    :ok =
+      thing
+      |> Ash.Changeset.for_destroy(:destroy, %{}, tenant: tenant, actor: actor)
+      |> Ash.destroy()
+
     assert_received {:resource_changed, ^tenant, "sample.thing", "NEW"}
   end
 
@@ -146,7 +160,10 @@ defmodule Alternera.Resource.ExtensionTest do
 
     assert {:error, _} =
              Thing
-             |> Ash.Changeset.for_create(:create, %{code: "NOPE", name: "x"}, tenant: tenant, actor: viewer)
+             |> Ash.Changeset.for_create(:create, %{code: "NOPE", name: "x"},
+               tenant: tenant,
+               actor: viewer
+             )
              |> Ash.create()
 
     refute_received {:resource_changed, _, _, _}

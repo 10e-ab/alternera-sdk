@@ -10,4 +10,7 @@ config :ash,
 
 config :phoenix, :json_library, Jason
 
+# As in the proxy: Spark.Formatter writes the resource DSL without parens.
+config :spark, formatter: [remove_parens?: true]
+
 if config_env() == :test, do: import_config("test.exs")

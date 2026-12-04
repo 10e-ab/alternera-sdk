@@ -9,8 +9,9 @@ defmodule Alternera.Resource.UISample do
   end
 
   alternera_ui do
-    page :overview, "Overview", Alternera.Resource.UISample.Overview,
+    page(:overview, "Overview", Alternera.Resource.UISample.Overview,
       description: "Every gadget at a glance."
+    )
   end
 end
 
@@ -22,23 +23,27 @@ defmodule Alternera.Resource.UISample.Gadget do
     table: "gadgets"
 
   alternera_resource do
-    label "Gadgets"
-    list_fields [:code, :name, :active]
-    lookup_key :code
+    label("Gadgets")
+    list_fields([:code, :name, :active])
+    lookup_key(:code)
 
     ui do
-      screen Alternera.Resource.UISample.Screen
-      cell :weight, Alternera.Resource.UISample.WeightCell
-      panel :summary, "Summary", Alternera.Resource.UISample.SummaryPanel,
+      screen(Alternera.Resource.UISample.Screen)
+      cell(:weight, Alternera.Resource.UISample.WeightCell)
+
+      panel(:summary, "Summary", Alternera.Resource.UISample.SummaryPanel,
         description: "The gadget in a sentence."
-      view :cards, "Cards", Alternera.Resource.UISample.CardsView,
+      )
+
+      view(:cards, "Cards", Alternera.Resource.UISample.CardsView,
         description: "The gadgets as cards."
+      )
 
       action :deactivate, "Deactivate" do
         run :deactivate
         description "Stops offering the gadget."
-        confirm "The gadget stops being offered."
-        visible {Alternera.Resource.UISample.Gadget, :active?}
+        confirm("The gadget stops being offered.")
+        visible({Alternera.Resource.UISample.Gadget, :active?})
       end
 
       action :reweigh, "Reweigh" do
@@ -54,14 +59,14 @@ defmodule Alternera.Resource.UISample.Gadget do
 
       action :recount, "Recount" do
         on :resource
-        handler Alternera.Resource.UISample.Stocktake
+        handler(Alternera.Resource.UISample.Stocktake)
         description "Recounts the gadgets, and loses its way."
       end
 
       action :stocktake, "Stocktake" do
         on :resource
-        handler Alternera.Resource.UISample.Stocktake
-        read_only true
+        handler(Alternera.Resource.UISample.Stocktake)
+        read_only(true)
         description "Counts the gadgets."
         argument :note, :string, allow_nil?: false
         argument :count, :integer, default: 1

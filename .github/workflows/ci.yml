@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MIX_ENV: test
+  # Schedulers otherwise busy-wait between tests, as in Alternera's CI.
+  ELIXIR_ERL_OPTIONS: "+sbwt none +sbwtdcpu none +sbwtdio none"
+
+jobs:
+  # Each package and the example are Mix projects of their own, tested with
+  # the SDK's kits and no proxy around. The resource packages' resources are
+  # tables, so every job has a Postgres.
+  test:
+    name: ${{ matrix.project }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - alternera_plugin_sdk
+          - alternera_ui_kit
+          - alternera_plugin_editor
+          - alternera_resource_sdk
+          - alternera_resource_ui
+          - example_plugin
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    defaults:
+      run:
+        working-directory: ${{ matrix.project }}
+
+    steps:
+    - uses: actions/checkout@v5
+    - uses: erlef/setup-beam@v1
+      with:
+        otp-version: "29.1.2"
+        elixir-version: "1.20.4-otp-29"
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ${{ matrix.project }}/deps
+          ${{ matrix.project }}/_build
+        key: ${{ matrix.project }}-${{ runner.os }}-${{ hashFiles(format('{0}/mix.exs', matrix.project)) }}
+    - run: mix deps.get
+    # Compiled first: the resource packages' formatter plugin loads their DSL.
+    - run: mix compile --warnings-as-errors
+    - run: mix format --check-formatted
+    - run: mix test --warnings-as-errors
+
+  # What `mix hex.build` would publish, with the siblings named by version
+  # as on Hex: catches missing files or metadata before a release.
+  package:
+    name: Hex packages
+    runs-on: ubuntu-latest
+    env:
+      MIX_ENV: dev
+      ALTERNERA_SDK_PUBLISH: "1"
+    steps:
+    - uses: actions/checkout@v5
+    - uses: erlef/setup-beam@v1
+      with:
+        otp-version: "29.1.2"
+        elixir-version: "1.20.4-otp-29"
+    - name: Build each package
+      run: |
+        for project in alternera_plugin_sdk alternera_ui_kit alternera_plugin_editor alternera_resource_sdk alternera_resource_ui; do
+          echo "::group::$project"
+          (cd "$project" && mix hex.build --output /tmp/"$project".tar) || exit 1
+          tar -xOf /tmp/"$project".tar metadata.config | grep -q 'Apache-2.0' || { echo "$project is not Apache-2.0"; exit 1; }
+          for file in LICENSE NOTICE; do
+            tar -xOf /tmp/"$project".tar contents.tar.gz | tar -tz | grep -qx "$file" || { echo "$project ships no $file"; exit 1; }
+          done
+          echo "::endgroup::"
+        done

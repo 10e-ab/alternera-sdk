@@ -8,4 +8,7 @@ config :ash,
   bulk_actions_default_to_errors?: true,
   policies: [no_filter_static_forbidden_reads?: false]
 
+# As in the proxy: Spark.Formatter writes the resource DSL without parens.
+config :spark, formatter: [remove_parens?: true]
+
 if config_env() == :test, do: import_config("test.exs")

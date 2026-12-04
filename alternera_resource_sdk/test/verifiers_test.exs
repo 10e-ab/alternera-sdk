@@ -63,7 +63,10 @@ defmodule Alternera.Resource.VerifiersTest do
   test "the valid baseline compiles" do
     source = "defmodule Alternera.Resource.Bad.Fine do\n#{valid("fine")}\nend"
     {modules, _warnings} = with_io(:stderr, fn -> Code.compile_string(source) end)
-    assert {Alternera.Resource.Bad.Fine, _} = List.keyfind(modules, Alternera.Resource.Bad.Fine, 0)
+
+    assert {Alternera.Resource.Bad.Fine, _} =
+             List.keyfind(modules, Alternera.Resource.Bad.Fine, 0)
+
     assert Alternera.Resource.Verifiers.problems(Alternera.Resource.Bad.Fine) == []
   end
 
@@ -95,7 +98,9 @@ defmodule Alternera.Resource.VerifiersTest do
   end
 
   test "rule 2: another schema" do
-    message = compile_error(OtherSchema, valid("other_schema", ~s|postgres do\n  schema "public"\nend|))
+    message =
+      compile_error(OtherSchema, valid("other_schema", ~s|postgres do\n  schema "public"\nend|))
+
     assert message =~ "rule 2 (data layer)"
   end
 
@@ -134,7 +139,9 @@ defmodule Alternera.Resource.VerifiersTest do
   end
 
   test "rule 4: a lookup key without an identity of its own" do
-    section = ~s|alternera_resource do\n  label "Bad"\n  list_fields [:code]\n  lookup_key :secret\nend|
+    section =
+      ~s|alternera_resource do\n  label "Bad"\n  list_fields [:code]\n  lookup_key :secret\nend|
+
     message = compile_error(LookupKey, valid("lookup_key", "", section))
     assert message =~ "rule 4 (lookup key)"
   end
@@ -166,16 +173,24 @@ defmodule Alternera.Resource.VerifiersTest do
 
   test "rule 8: a cache whose ttl_ms is not a positive integer" do
     for bad <- ["ttl_ms: 0", "ttl_ms: -5", "ttl: 10"] do
-      section = ~s|alternera_resource do\n  label "Bad"\n  list_fields [:code]\n  cache #{bad}\nend|
+      section =
+        ~s|alternera_resource do\n  label "Bad"\n  list_fields [:code]\n  cache #{bad}\nend|
+
       name = Module.concat(Cache, "C#{System.unique_integer([:positive])}")
-      message = compile_error(name, valid("cache_#{System.unique_integer([:positive])}", "", section))
+
+      message =
+        compile_error(name, valid("cache_#{System.unique_integer([:positive])}", "", section))
+
       assert message =~ "rule 8 (cache)"
     end
   end
 
   test "rule 7: a paper trail turned to another mode" do
     message =
-      compile_error(History, valid("history", "paper_trail do\n  change_tracking_mode :changes_only\nend"))
+      compile_error(
+        History,
+        valid("history", "paper_trail do\n  change_tracking_mode :changes_only\nend")
+      )
 
     assert message =~ "rule 7 (history)"
   end

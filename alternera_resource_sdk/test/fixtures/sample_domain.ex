@@ -17,19 +17,27 @@ defmodule Alternera.Resource.Sample.Thing do
     table: "things"
 
   alternera_resource do
-    label "Things"
-    list_fields [:code, :name]
-    lookup_key :code
-    expose api: [:index, :get, :post, :patch, :delete, :shout, :touch],
-           mcp: [:read, :create, :shout]
+    label("Things")
+    list_fields([:code, :name])
+    lookup_key(:code)
 
-    read_only_actions [:shout]
-    cache ttl_ms: 300_000
+    expose(
+      api: [:index, :get, :post, :patch, :delete, :shout, :touch],
+      mcp: [:read, :create, :shout]
+    )
+
+    read_only_actions([:shout])
+    cache(ttl_ms: 300_000)
   end
 
   attributes do
     uuid_primary_key :id
-    attribute :code, :string, allow_nil?: false, public?: true, constraints: [match: ~r/^[A-Z]{2,8}$/]
+
+    attribute :code, :string,
+      allow_nil?: false,
+      public?: true,
+      constraints: [match: ~r/^[A-Z]{2,8}$/]
+
     attribute :name, :string, allow_nil?: false, public?: true
     attribute :weight, :decimal, public?: true, constraints: [min: 0]
   end
@@ -62,8 +70,8 @@ defmodule Alternera.Resource.Sample.Part do
     table: "parts"
 
   alternera_resource do
-    label "Parts"
-    list_fields [:name, :thing_id]
+    label("Parts")
+    list_fields([:name, :thing_id])
   end
 
   attributes do

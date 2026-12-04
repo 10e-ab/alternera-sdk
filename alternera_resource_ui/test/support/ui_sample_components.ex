@@ -61,7 +61,9 @@ defmodule Alternera.Resource.UISample.Overview do
   @impl true
   def render(assigns) do
     ~H"""
-    <div id={@id}><.card><:title>Overview</:title>Hello</.card></div>
+    <div id={@id}>
+      <.card><:title>Overview</:title>Hello</.card>
+    </div>
     """
   end
 end
@@ -87,7 +89,9 @@ defmodule Alternera.Resource.UISample.CardsView do
 
   @impl true
   def render(assigns),
-    do: ~H|<div id={@id}><.card :for={r <- @records}>{r.code}</.card></div>|
+    do: ~H|<div id={@id}>
+  <.card :for={r <- @records}>{r.code}</.card>
+</div>|
 end
 
 defmodule Alternera.Resource.UISample.Stocktake do
