@@ -631,7 +631,10 @@ defmodule Alternera.Plugin do
           optional(:body_held?) => boolean(),
           optional(:carried) => term(),
           optional(:one_phase?) => boolean(),
-          optional(:body_declared?) => boolean()
+          optional(:body_declared?) => boolean(),
+          optional(:environment_id) => String.t() | nil,
+          optional(:store_tenant) => String.t() | nil,
+          optional(:store_private?) => boolean()
         }
 
   @typedoc "Handling instructions for the forwarder. The last step to set a key wins."

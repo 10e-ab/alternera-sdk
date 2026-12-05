@@ -5,8 +5,11 @@ defmodule Alternera.Plugin.Provisional.Store do
   with the context's `:provisional?` key.
 
   The tenant's named key-value stores, through `Alternera.Plugin.Host`.
-  `tenant` is the context's `:store_tenant`. Under `dry_run?: true`, the
-  context's `:dry_run?`, a write answers what it would have and writes nothing.
+  `tenant` is the context's `:store_tenant` (a pipeline test run's private
+  store, or the stores of the environment the request runs in), else its
+  `:tenant_id`. Under `dry_run?: true`, the context's `:dry_run?` unless
+  `:store_private?` (a test run's store) is set, a write answers what it
+  would have and writes nothing.
 
   A name the proxy does not accept is `{:error, :store_invalid_name}`, and a
   write to a key that holds a cache entry `{:error, :store_reserved_key}`.

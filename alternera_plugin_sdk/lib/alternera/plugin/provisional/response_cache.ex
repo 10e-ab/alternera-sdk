@@ -31,7 +31,8 @@ defmodule Alternera.Plugin.Provisional.ResponseCache do
   `look_up/3` reads these context keys besides the model's: `cache_version`
   (the version of the pipeline's steps: a save that changes them leaves the
   old entries behind), `owner` (the exchange's process, which leads a
-  flight), `store_tenant` (a pipeline test's private store),
+  flight), `store_tenant` (the store key: a pipeline test's private store
+  or the request's environment's), `store_private?` (it is the test's),
   `test_run?` and `ignore_cache?` (a preview that reads no entry).
   """
 
