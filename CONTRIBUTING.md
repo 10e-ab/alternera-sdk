@@ -41,10 +41,11 @@ the same commit.
 ## Releasing
 
 1. Run Alternera's tests against `main` here (above).
-2. Bump `@version` in the five `mix.exs` files and tag `v<version>`.
-3. In Alternera, change the tag in every `sdk/1` (the root `mix.exs`, each
-   package under `packages/`, `examples/my_script`); a test there fails if
-   they disagree.
+2. Bump `@version` in the five `mix.exs` files, tag `v<version>`, and
+   publish them to Hex (below).
+3. In Alternera, change the requirement in every `sdk/1` (the root
+   `mix.exs`, each package under `packages/`, `examples/my_script`); a test
+   there fails if the copies disagree.
 
 ## Publishing
 

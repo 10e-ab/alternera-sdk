@@ -35,11 +35,6 @@ defmodule MyResources.MixProject do
 end
 ```
 
-The packages go to Hex with the 0.9.0 release. Until then, name the SDK in
-its repository at the release tag: `{:alternera_resource_sdk, git: "https://github.com/10e-ab/alternera-sdk.git",
-tag: "v0.9.0", subdir: "alternera_resource_sdk"}`; a package with a UI of its
-own adds `alternera_resource_ui` the same way.
-
 The SDK brings Ash, AshPostgres, AshJsonApi and AshPaperTrail. Inside a proxy
 build they resolve to the proxy's locked versions.
 

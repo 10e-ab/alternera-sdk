@@ -99,31 +99,21 @@ end
 
 ## Using them
 
-The packages need Elixir 1.19 or later. They go to Hex with Alternera's
-0.9.0 release; until then, fetch them by git at the release tag:
+The packages are on [Hex](https://hex.pm/packages?search=alternera_) and
+need Elixir 1.19 or later:
 
 ```elixir
 defp deps do
   [
-    {:alternera_plugin_sdk,
-     git: "https://github.com/10e-ab/alternera-sdk.git",
-     tag: "v0.9.0",
-     subdir: "alternera_plugin_sdk"},
+    {:alternera_plugin_sdk, "~> 0.9.0"},
     # Only with a step editor of your own:
-    {:alternera_plugin_editor,
-     git: "https://github.com/10e-ab/alternera-sdk.git",
-     tag: "v0.9.0",
-     subdir: "alternera_plugin_editor"}
+    {:alternera_plugin_editor, "~> 0.9.0"}
   ]
 end
 ```
 
-Once they are on Hex, that becomes:
-
-```elixir
-{:alternera_plugin_sdk, "~> 0.9.0"},
-{:alternera_plugin_editor, "~> 0.9.0"}
-```
+Each package's documentation is on HexDocs, for example
+[alternera_plugin_sdk](https://hexdocs.pm/alternera_plugin_sdk).
 
 ## Guides
 

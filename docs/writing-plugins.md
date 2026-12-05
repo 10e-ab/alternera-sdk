@@ -24,16 +24,6 @@ defp deps do
 end
 ```
 
-The packages go to Hex with the 0.9.0 release. Until then, name them in
-that repository at its release tag:
-
-```elixir
-{:alternera_plugin_sdk,
- git: "https://github.com/10e-ab/alternera-sdk.git",
- tag: "v0.9.0",
- subdir: "alternera_plugin_sdk"}
-```
-
 Inside a proxy build these resolve to the proxy's own copies.
 [`example_plugin/`](../example_plugin) is a small plugin to copy, with its
 tests.
