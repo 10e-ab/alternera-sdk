@@ -1,6 +1,6 @@
 # alternera_ui_kit
 
-[Alternera](https://github.com/10e-ab/alternera)'s look as function
+Alternera's look as function
 components a package can draw with no proxy around: `Alternera.UIKit` holds
 `icon/1`, `callout/1`, `badge/1`, `copy_button/1`, `disclosure/1` and
 `chart/1`. The proxy's own `<.callout>`, `<.alternera_badge>` and `<.chart>`

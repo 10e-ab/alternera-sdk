@@ -18,4 +18,4 @@ mix deps.get && mix test
 It names the SDK by path because it sits in the SDK's repository; a project
 of your own names it by version (see `mix.exs`). To build a plugin into
 Alternera, list it in the proxy's `config/plugins.exs`;
-`docs/WRITING_PLUGINS.md` in Alternera's repository is the guide.
+[Writing a plugin](../docs/writing-plugins.md) is the guide.
