@@ -1,7 +1,7 @@
 defmodule Alternera.Plugin.Provisional.Checks do
   @moduledoc """
   Provisional: added for the Response cache, and a change to it needs a
-  changelog line but no new major (`docs/USER_PLUGINS_DESIGN.md`).
+  changelog line but no new major (the repository's `CHANGELOG.md`).
 
   A step's settings checked where the step stands, on a save. `init/1` sees
   the settings alone; a plugin whose settings name things only the pipeline

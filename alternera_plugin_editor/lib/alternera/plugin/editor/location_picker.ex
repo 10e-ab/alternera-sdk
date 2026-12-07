@@ -61,9 +61,11 @@ defmodule Alternera.Plugin.Editor.LocationPicker do
   import Alternera.Plugin.Editor.SuggestInput, only: [suggest_input: 1]
 
   alias Alternera.Plugin.Editor.HeaderSuggestions
+  alias Alternera.Plugin.Editor.RowErrors
   alias Alternera.Plugin.Editor.TemplateSuggestions
   alias Alternera.Plugin.Location
   alias Alternera.Plugin.RowError
+  alias Alternera.Plugin.SettingError
   alias Alternera.Plugin.Targets
 
   @kinds [
@@ -417,6 +419,26 @@ defmodule Alternera.Plugin.Editor.LocationPicker do
   @doc "The first of `errors` about `role` (`role_of_error/1`), or nil."
   @spec error_for([String.t()], String.t()) :: String.t() | nil
   def error_for(errors, role), do: Enum.find(errors || [], &(role_of_error(&1) == role))
+
+  @doc """
+  The error about the location at `path` in the settings (`["source"]`,
+  `["values", 2, "from"]`): by key from `setting_errors` (the prop a
+  `settings: :cast` plugin's errors come in), its words at the picker
+  (`RowErrors.field_text/1`); without keyed errors, `error_for/2` over the
+  messages, by `role`.
+  """
+  @spec error_for([String.t()] | nil, String.t(), [SettingError.t()] | nil, SettingError.path()) ::
+          String.t() | nil
+  def error_for(errors, role, setting_errors, path) do
+    if setting_errors in [nil, []] do
+      error_for(errors, role)
+    else
+      case RowErrors.at(setting_errors, path) do
+        nil -> nil
+        error -> RowErrors.field_text(error)
+      end
+    end
+  end
 
   # What the field asks for; a source may leave a query or header name
   # empty for all of them.

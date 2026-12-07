@@ -1,7 +1,7 @@
 defmodule Alternera.Plugin.Provisional.Analysis do
   @moduledoc """
   Provisional: added for Script, and a change to it needs a changelog line but
-  no new major (`docs/USER_PLUGINS_DESIGN.md`). The namespace has nothing to do
+  no new major (the repository's `CHANGELOG.md`). The namespace has nothing to do
   with the context's `:provisional?` key.
 
   What a plugin whose settings hold a program tells the proxy about it, from the

@@ -1,7 +1,7 @@
 defmodule Alternera.Plugin.Provisional.ResponseCache do
   @moduledoc """
   Provisional: added for the Response cache step, and a change to it needs a
-  changelog line but no new major (`docs/USER_PLUGINS_DESIGN.md`).
+  changelog line but no new major (the repository's `CHANGELOG.md`).
 
   The host's response cache, for a holding step that caches the response of
   the rest of the exchange (`Plugins.ResponseCache`): the one a cache around

@@ -77,6 +77,8 @@ defmodule Alternera.Plugin.Signature do
   set.
   """
 
+  require Logger
+
   alias Alternera.Plugin.Location
   alias Alternera.Plugin.Provisional.Analysis
 
@@ -178,11 +180,28 @@ defmodule Alternera.Plugin.Signature do
   defp bad_part?(%{location: %{in: kind, name: :any}}, kinds), do: kind not in kinds
   defp bad_part?(_entry, _kinds), do: false
 
-  @doc "The signature of `settings` under `schema`; `directional?` reads `\"direction\"`."
+  @doc """
+  The signature of `settings` under `schema`; `directional?` reads
+  `\"direction\"`.
+
+  What it cannot read adds nothing and is logged as a warning, naming the
+  key but never the value: settings that are not a map, settings with atom
+  keys (stored settings have string keys), and a `role: :location` or
+  `role: :target` value that does not parse as a location. Such settings
+  are ones `init/1` should refuse; the log says why a step's signature
+  came out empty.
+  """
   @spec derive([map()], map() | term(), boolean()) :: t()
   def derive(schema, settings, directional? \\ false)
 
   def derive(schema, settings, directional?) when is_map(settings) do
+    if Enum.any?(Map.keys(settings), &is_atom/1) do
+      Logger.warning(
+        "Plugin.Signature: settings with atom keys; stored settings have string keys, " <>
+          "so the atom-keyed ones add nothing to the signature"
+      )
+    end
+
     acc = %__MODULE__{direction: if(directional?, do: direction(settings))}
 
     schema
@@ -190,7 +209,14 @@ defmodule Alternera.Plugin.Signature do
     |> reverse()
   end
 
-  def derive(_schema, _settings, _directional?), do: %__MODULE__{}
+  def derive(_schema, settings, _directional?) do
+    Logger.warning(
+      "Plugin.Signature: settings are #{Alternera.Plugin.CallAdapter.shape(settings)}, " <>
+        "not a map; the signature is empty"
+    )
+
+    %__MODULE__{}
+  end
 
   defp direction(settings) do
     case Location.direction(Map.get(settings, "direction")) do
@@ -211,6 +237,10 @@ defmodule Alternera.Plugin.Signature do
           single_target(settings, at, acc)
 
         {_role, :error} ->
+          acc
+
+        # A key stored empty is a key not set.
+        {_role, {:ok, nil}} ->
           acc
 
         {:location, {:ok, value}} ->
@@ -238,6 +268,11 @@ defmodule Alternera.Plugin.Signature do
         {role, {:ok, items}} when role in [nil, :targets] and is_list(items) ->
           items(field, items, field_at, acc)
 
+        # An object of known fields (`type: :map, fields: [...]`): walked
+        # as a list item is.
+        {nil, {:ok, %{} = object}} when is_list(:erlang.map_get(:fields, field)) ->
+          walk(field.fields, object, field_at, label, acc)
+
         _other ->
           acc
       end
@@ -253,8 +288,16 @@ defmodule Alternera.Plugin.Signature do
 
   defp located(kind, value, at, acc) do
     case Location.parse(value) do
-      {:ok, location} -> Map.update!(acc, kind, &[%{location: location, at: at} | &1])
-      {:error, _message} -> acc
+      {:ok, location} ->
+        Map.update!(acc, kind, &[%{location: location, at: at} | &1])
+
+      {:error, message} ->
+        Logger.warning(
+          "Plugin.Signature: the setting at #{inspect(at)} is not a location (#{message}); " <>
+            "it adds nothing to the signature"
+        )
+
+        acc
     end
   end
 

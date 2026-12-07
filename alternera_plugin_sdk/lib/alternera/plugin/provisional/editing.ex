@@ -1,7 +1,7 @@
 defmodule Alternera.Plugin.Provisional.Editing do
   @moduledoc """
   Provisional: added for Script, and a change to it needs a changelog line but
-  no new major (`docs/USER_PLUGINS_DESIGN.md`). The namespace has nothing to do
+  no new major (the repository's `CHANGELOG.md`). The namespace has nothing to do
   with the context's `:provisional?` key.
 
   What a plugin tells the pipeline editor about its steps, beyond its own step

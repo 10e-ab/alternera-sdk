@@ -214,15 +214,25 @@ defmodule Alternera.Plugin.CallAdapter do
   # A plugin whose schema has a To list (`role: :targets`,
   # `Targets.schema_field/2`) gets its rows parsed once, here, for the
   # adapter to route `call/3`'s outputs through (`targets`). Settings
-  # whose rows do not parse are ones `init/1` refuses; they route nothing.
+  # whose rows do not parse are ones `init/1` refuses; they route nothing,
+  # and a warning says so (a host that ran the step without `init/1`
+  # would otherwise drop its outputs without a word).
   defp with_targets(extras, module, settings) when is_map(settings) do
     if Enum.any?(module.settings_schema(), &(Map.get(&1, :role) == :targets)) do
       direction = extras.signature.direction || :request
       settings = Map.new(settings, fn {key, value} -> {to_string(key), value} end)
 
       case Targets.parse(settings, module.outputs(), direction) do
-        {:ok, rows} -> Map.put(extras, :targets, rows)
-        {:error, _refused_by_init} -> Map.put(extras, :targets, [])
+        {:ok, rows} ->
+          Map.put(extras, :targets, rows)
+
+        {:error, message} ->
+          Logger.warning(
+            "Plugin #{inspect(module)}: its To rows do not parse (#{message}); " <>
+              "the step routes no outputs"
+          )
+
+          Map.put(extras, :targets, [])
       end
     else
       extras
@@ -276,9 +286,26 @@ defmodule Alternera.Plugin.CallAdapter do
 
   defp configuration_only_errors(_module, _settings), do: []
 
-  @doc "A refusing plugin's `load/1`: `init/2`, in `load/1`'s form."
-  @spec load(module(), term()) :: {:ok, term(), [map()]} | {:error, [String.t()]}
-  def load(module, settings), do: Plugin.load_via_init(init(module, settings))
+  @doc """
+  A refusing plugin's `load/1`: `init/2`, in `load/1`'s form; for a
+  `settings: :cast` plugin, `on_refusal` checked as `init/2` checks it and
+  the rest loaded leniently (`Alternera.Plugin.Settings.load/2`).
+  """
+  @spec load(module(), term()) :: {:ok, term(), [String.t()]} | {:error, [String.t()]}
+  def load(module, settings) do
+    if Map.get(module.__call__(), :settings) == :cast do
+      {on_refusal, rest} = pop_on_refusal(settings)
+
+      case {configuration_only_errors(module, settings) ++ on_refusal_errors(on_refusal),
+            Alternera.Plugin.Settings.load(module, rest)} do
+        {[], loaded} -> loaded
+        {errors, {:error, more}} -> {:error, errors ++ more}
+        {errors, _loaded} -> {:error, errors}
+      end
+    else
+      Plugin.load_via_init(init(module, settings))
+    end
+  end
 
   @doc """
   The phases the step needs, from its signature (that of empty settings
@@ -1115,17 +1142,17 @@ defmodule Alternera.Plugin.CallAdapter do
   @doc false
   # The stream ended before its finish: the filter's optional `abort/2`
   # frees what it holds (`Plugin.BodyFilter`). Nothing depends on it, so
-  # one that raises is logged.
+  # one that raises, throws or exits is logged.
   def stream_abort(reason, {filter, state}) do
     if Code.ensure_loaded?(filter) and function_exported?(filter, :abort, 2),
       do: filter.abort(reason, state)
 
     :ok
-  rescue
-    error ->
+  catch
+    kind, error ->
       Logger.error(
-        "Body filter #{inspect(filter)} raised in abort/2: " <>
-          Exception.format(:error, error, __STACKTRACE__)
+        "Body filter #{inspect(filter)} failed in abort/2: " <>
+          Exception.format(kind, error, __STACKTRACE__)
       )
 
       :ok
@@ -1220,7 +1247,9 @@ defmodule Alternera.Plugin.CallAdapter do
   (`%{status, retry_after_ms}`, the status the refusing plugin's `refuses:`
   gives its type), after the ones entered before it left with `:not_sent`,
   innermost first, as a stack unwinds. A plugin that answers `{:ok, _}`
-  holds nothing for the call.
+  holds nothing for the call. A `call/3` that raises, throws or exits is
+  logged and fails the call `crashed` (500), after the ones entered
+  before it left the same way.
   """
   @spec enter_all([{module(), term()}], map()) ::
           {:ok, [{module(), term()}]}
@@ -1238,7 +1267,9 @@ defmodule Alternera.Plugin.CallAdapter do
     |> Enum.reduce_while({:ok, []}, fn {module, opts}, {:ok, entered} ->
       left = max(deadline - System.monotonic_time(:millisecond), 0)
 
-      case module.call(inputs, opts, Map.put(context, :time_left_ms, left)) do
+      case contained(module, :call, fn ->
+             module.call(inputs, opts, Map.put(context, :time_left_ms, left))
+           end) do
         {:hold, state} ->
           {:cont, {:ok, [{module, state} | entered]}}
 
@@ -1254,6 +1285,13 @@ defmodule Alternera.Plugin.CallAdapter do
         {:refuse, type, message, retry_in_ms} ->
           leave_all(entered, :not_sent, context)
           {:halt, container_refusal(module, type, message, retry_in_ms)}
+
+        {:crashed, how} ->
+          leave_all(entered, :not_sent, context)
+
+          {:halt,
+           {:error, "crashed", "around an outbound call, call/3 #{how}",
+            %{status: 500, retry_after_ms: nil}}}
 
         other ->
           leave_all(entered, :not_sent, context)
@@ -1296,11 +1334,40 @@ defmodule Alternera.Plugin.CallAdapter do
         invalid(module, "around an outbound call, call/3 answered #{shape(other)}")
       )
 
-  @doc "Gives back what `enter_all/2` entered, innermost first, with the call's outcome."
+  @doc """
+  Gives back what `enter_all/2` entered, innermost first, with the call's
+  outcome. Each `leave/3` gets `context.inputs`, an empty exchange (the
+  container form has none); one that raises, throws or exits is logged and
+  the remaining ones still leave.
+  """
   @spec leave_all([{module(), term()}], Hold.outcome(), map()) :: :ok
   def leave_all(entered, outcome, context) do
-    Enum.each(entered, fn {module, state} -> module.leave(state, outcome, context) end)
+    context = Map.put(context, :inputs, Inputs.new(nil, %Signature{}))
+
+    Enum.each(entered, fn {module, state} ->
+      contained(module, :leave, fn -> module.leave(state, outcome, context) end)
+    end)
   end
+
+  # A plugin callback around an outbound call, with its raise, throw or
+  # exit logged and answered as `{:crashed, how}`: one plugin's fault must
+  # not leak what the others hold. The log carries the exception; the
+  # answer only its kind (a message may hold a secret).
+  defp contained(module, callback, fun) do
+    fun.()
+  catch
+    kind, reason ->
+      Logger.error(
+        "Plugin #{inspect(module)} #{callback}/3 failed around an outbound call: " <>
+          Exception.format(kind, reason, __STACKTRACE__)
+      )
+
+      {:crashed, crash_word(kind)}
+  end
+
+  defp crash_word(:error), do: "raised"
+  defp crash_word(:throw), do: "threw"
+  defp crash_word(:exit), do: "exited"
 
   defp rank(module) do
     if function_exported?(module, :exchange_opener, 0),
@@ -1366,9 +1433,13 @@ defmodule Alternera.Plugin.CallAdapter do
 
   # What the adapter defines; a plugin may not define it itself.
   @doc false
-  def generated(%{holds?: holds?, refuses: refuses}) do
+  def generated(%{holds?: holds?, refuses: refuses} = meta) do
+    cast? = Map.get(meta, :settings) == :cast
+
     [{:templates, 1}, {:exchange_templates, 1}, {:writes, 2}, {:secret_references?, 1}] ++
-      if(refuses == %{}, do: [], else: [{:raises, 1}, {:responses, 1}, {:load, 1}]) ++
+      if(refuses == %{}, do: [], else: [{:raises, 1}, {:responses, 1}]) ++
+      if(refuses != %{} or cast?, do: [{:load, 1}], else: []) ++
+      if(cast?, do: [{:init, 1}], else: []) ++
       if(holds?, do: [{:sides, 0}], else: [])
   end
 
@@ -1405,6 +1476,8 @@ defmodule Alternera.Plugin.CallAdapter do
 
       unquote(refusal_definitions(refuses))
 
+      unquote(cast_definitions(Map.get(meta, :settings) == :cast, refuses))
+
       unquote(hold_definitions(holds?))
     end
   end
@@ -1432,6 +1505,27 @@ defmodule Alternera.Plugin.CallAdapter do
         @impl Alternera.Plugin
         def load(settings), do: CallAdapter.load(__MODULE__, settings)
       end
+    end
+  end
+
+  # What a `settings: :cast` plugin gets defined (`definitions/2`); a
+  # refusing one's `load/1` is `refusal_definitions/1`'s, which goes
+  # through `load/2` here to `Settings.load/2`.
+  defp cast_definitions(false, _refuses), do: nil
+
+  defp cast_definitions(true, refuses) do
+    quote do
+      @impl Alternera.Plugin
+      def init(settings), do: Alternera.Plugin.Settings.init(__MODULE__, settings)
+
+      unquote(
+        if refuses == %{} do
+          quote do
+            @impl Alternera.Plugin
+            def load(settings), do: Alternera.Plugin.Settings.load(__MODULE__, settings)
+          end
+        end
+      )
     end
   end
 

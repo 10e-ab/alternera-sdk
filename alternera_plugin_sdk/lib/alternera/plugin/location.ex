@@ -764,6 +764,26 @@ defmodule Alternera.Plugin.Location do
   def own_body(:request), do: :request_body
   def own_body(_response_or_answer), do: :response_body
 
+  @doc """
+  The location of a step's own body (`own_body/1`), whole or at a JSON
+  `path` (a list of segments): what a plugin's `signature/2` and `call/3`
+  name, rather than building the map by hand.
+  """
+  @spec own_body_at(:request | :response | :answer, [String.t() | integer()] | nil) :: t()
+  def own_body_at(direction, path \\ nil) when is_list(path) or is_nil(path),
+    do: %{in: own_body(direction), path: path}
+
+  @doc """
+  The location of the variable `name`, whole or at a `path` inside it (a
+  list of segments), as `parse/1` reads a stored one.
+  """
+  @spec variable(String.t(), [String.t() | integer()] | nil) :: t()
+  def variable(name, path \\ nil)
+  def variable(name, nil) when is_binary(name), do: %{in: :vars, name: name}
+
+  def variable(name, path) when is_binary(name) and is_list(path),
+    do: %{in: :vars, name: name, path: path}
+
   @doc "A location in words, for summaries and messages."
   @spec describe(t()) :: String.t()
   def describe(%{in: :query, name: nil}), do: "query parameters"
@@ -811,10 +831,29 @@ defmodule Alternera.Plugin.Location do
 
   @doc """
   The settings field a plugin's `settings_schema/0` lists for a location,
-  under `key` (`"source"`, `"target"`).
+  under `key` (`"source"`, `"target"`). The third argument is `required`
+  (default `true`) or a keyword list of options:
+
+    * `required:` — as the third argument; default `true`;
+    * `role:` — `:location` (the step reads it) or `:target` (the step
+      writes it), which puts it in the step's `Plugin.Signature`; without
+      it the field has no role.
   """
-  @spec schema_field(String.t(), String.t(), boolean()) :: Alternera.Plugin.schema_field()
-  def schema_field(key, description, required \\ true) do
+  @spec schema_field(String.t(), String.t(), boolean() | keyword()) ::
+          Alternera.Plugin.schema_field()
+  def schema_field(key, description, required_or_opts \\ true)
+
+  def schema_field(key, description, opts) when is_list(opts) do
+    field = schema_field(key, description, Keyword.get(opts, :required, true))
+
+    case Keyword.fetch(opts, :role) do
+      {:ok, role} when role in [:location, :target] -> Map.put(field, :role, role)
+      {:ok, other} -> raise ArgumentError, "role: is :location or :target, not #{inspect(other)}"
+      :error -> field
+    end
+  end
+
+  def schema_field(key, description, required) when is_boolean(required) do
     # A location decides what the step reads or writes: never set by match.
     %{
       key: key,
@@ -960,6 +999,10 @@ defmodule Alternera.Plugin.Location do
   # the file, and only the value is loaded (`read_file_path/4`). A body
   # such a step edited is its document over the file (`JsonDoc.body/1`):
   # read by a path the same way, whole as its text.
+  # A body location built by hand without `path:` is the whole body.
+  def read(%{in: kind} = location, view) when kind in @bodies and not is_map_key(location, :path),
+    do: read(Map.put(location, :path, nil), view)
+
   def read(%{in: kind, path: path} = location, view) when kind in @bodies do
     case Map.get(view, kind) do
       nil -> {:error, "the #{describe(%{location | path: nil})} is not held"}

@@ -1,7 +1,7 @@
 defmodule Alternera.Plugin.Provisional.Store do
   @moduledoc """
   Provisional: added for Script, and a change to it needs a changelog line but
-  no new major (`docs/USER_PLUGINS_DESIGN.md`). The namespace has nothing to do
+  no new major (the repository's `CHANGELOG.md`). The namespace has nothing to do
   with the context's `:provisional?` key.
 
   The tenant's named key-value stores, through `Alternera.Plugin.Host`.
@@ -10,6 +10,17 @@ defmodule Alternera.Plugin.Provisional.Store do
   `:tenant_id`. Under `dry_run?: true`, the context's `:dry_run?` unless
   `:store_private?` (a test run's store) is set, a write answers what it
   would have and writes nothing.
+
+  ## Context or tenant
+
+  Each function that names a store takes, first, either the step's
+  `context` (the preferred form, as `Provisional.Rate` and
+  `Provisional.Outbound` take theirs) or a tenant string. Given the
+  context, the tenant is its `:store_tenant`, else its `:tenant_id`, and a
+  write's `:dry_run?` defaults to the context's dry run (unless
+  `:store_private?`), so a plugin cannot reach another environment's
+  stores or write on a dry run by passing the wrong key. Given a string,
+  the caller has done both itself.
 
   A name the proxy does not accept is `{:error, :store_invalid_name}`, and a
   write to a key that holds a cache entry `{:error, :store_reserved_key}`.
@@ -32,42 +43,45 @@ defmodule Alternera.Plugin.Provisional.Store do
   alias Alternera.Plugin.Host
 
   @type error :: atom()
+  @typedoc "The step's context (preferred), or a store tenant resolved by the caller."
+  @type scope :: map() | String.t()
   @type mode :: {:replace, term()} | {:increment, number()} | {:merge, map()}
 
   @doc "The entry of `key` (its value, its size and its age in seconds), or `:miss`."
-  @spec get(String.t(), String.t(), String.t()) ::
+  @spec get(scope(), String.t(), String.t()) ::
           {:ok, %{value: term(), bytes: non_neg_integer(), age_s: non_neg_integer()}}
           | :miss
           | {:error, error()}
-  def get(tenant, name, key), do: Host.impl().store_get(tenant, name, key)
+  def get(scope, name, key), do: Host.impl().store_get(tenant(scope), name, key)
 
   @doc "Writes `key`. Takes `:ttl`, `:if_absent` and `:dry_run?`."
-  @spec put(String.t(), String.t(), String.t(), term(), keyword()) :: :ok | {:error, error()}
-  def put(tenant, name, key, value, opts \\ []),
-    do: Host.impl().store_put(tenant, name, key, value, opts)
+  @spec put(scope(), String.t(), String.t(), term(), keyword()) :: :ok | {:error, error()}
+  def put(scope, name, key, value, opts \\ []),
+    do: Host.impl().store_put(tenant(scope), name, key, value, write_opts(scope, opts))
 
   @doc """
   Changes `key` by `mode`, answering the value it holds now and whether the
   change created it. Takes `:ttl`, `:create_if_missing`, `:initial` and
   `:dry_run?`.
   """
-  @spec update(String.t(), String.t(), String.t(), mode(), keyword()) ::
+  @spec update(scope(), String.t(), String.t(), mode(), keyword()) ::
           {:ok, term(), %{created: boolean()}} | {:error, error()}
-  def update(tenant, name, key, mode, opts \\ []),
-    do: Host.impl().store_update(tenant, name, key, mode, opts)
+  def update(scope, name, key, mode, opts \\ []),
+    do: Host.impl().store_update(tenant(scope), name, key, mode, write_opts(scope, opts))
 
   @doc "Deletes `key`, answering whether it held one. Takes `:dry_run?`."
-  @spec delete(String.t(), String.t(), String.t(), keyword()) ::
+  @spec delete(scope(), String.t(), String.t(), keyword()) ::
           {:ok, boolean()} | {:error, error()}
-  def delete(tenant, name, key, opts \\ []),
-    do: Host.impl().store_delete(tenant, name, key, opts)
+  def delete(scope, name, key, opts \\ []),
+    do: Host.impl().store_delete(tenant(scope), name, key, write_opts(scope, opts))
 
   @doc "The entries of a store. Takes `:prefix` and `:limit`."
-  @spec entries(String.t(), String.t(), keyword()) ::
+  @spec entries(scope(), String.t(), keyword()) ::
           {:ok, [%{key: String.t(), value: term(), age_s: non_neg_integer()}],
            %{truncated: boolean()}}
           | {:error, error()}
-  def entries(tenant, name, opts \\ []), do: Host.impl().store_entries(tenant, name, opts)
+  def entries(scope, name, opts \\ []),
+    do: Host.impl().store_entries(tenant(scope), name, opts)
 
   @doc "Whether the proxy accepts `name` as a store's name."
   @spec valid_name?(term()) :: boolean()
@@ -78,8 +92,25 @@ defmodule Alternera.Plugin.Provisional.Store do
   def plain?(value), do: Host.impl().store_plain?(value)
 
   @doc "Whether the tenant marked store `name` secret."
-  @spec secret?(String.t(), String.t()) :: boolean()
-  def secret?(tenant, name), do: Host.impl().store_secret?(tenant, name)
+  @spec secret?(scope(), String.t()) :: boolean()
+  def secret?(scope, name), do: Host.impl().store_secret?(tenant(scope), name)
+
+  @doc """
+  The store tenant of `scope`: a context's `:store_tenant`, else its
+  `:tenant_id`; a string as it is.
+  """
+  @spec tenant(scope()) :: String.t() | nil
+  def tenant(%{} = context), do: Map.get(context, :store_tenant) || Map.get(context, :tenant_id)
+  def tenant(tenant), do: tenant
+
+  # A write under a context runs dry on the context's dry run, unless the
+  # store is a test run's own; an explicit `:dry_run?` wins.
+  defp write_opts(%{} = context, opts) do
+    dry_run? = Map.get(context, :dry_run?) == true and Map.get(context, :store_private?) != true
+    Keyword.put_new(opts, :dry_run?, dry_run?)
+  end
+
+  defp write_opts(_tenant, opts), do: opts
 
   @doc "The mark `header_vars` puts on a variable written from a secret store."
   @spec secret_mark() :: String.t()

@@ -13,27 +13,40 @@ defmodule BodyCase.Plugin do
     id: "body_case",
     name: "Body case",
     description: "Turns the body to upper or lower case.",
-    directional: true
+    directional: true,
+    settings: :cast
 
   require Logger
 
   alias Alternera.Plugin.Inputs
   alias Alternera.Plugin.Location
 
-  @directions %{"request" => :request, "response" => :response}
   @cases %{"upper" => :upper, "lower" => :lower}
 
-  # Settings are checked once, when the step is prepared; `call/3` gets the
-  # options this returns.
+  # The settings the step takes. With `settings: :cast` the schema is also
+  # what checks them: `use` makes `init/1` and `load/1`, which refuse what
+  # the schema does not allow (an unknown key, a case it does not list)
+  # and fill in the default, then call `settings_opts/1`. The direction is
+  # checked too: a directional plugin takes `request` or `response`.
   @impl Alternera.Plugin
-  def init(%{"direction" => direction} = settings) when is_map_key(@directions, direction) do
-    case Map.fetch(@cases, Map.get(settings, "case", "upper")) do
-      {:ok, mode} -> {:ok, %{direction: @directions[direction], case: mode}}
-      :error -> {:error, ["case must be upper or lower"]}
-    end
+  def settings_schema do
+    [
+      %{
+        key: "case",
+        type: :enum,
+        values: ["upper", "lower"],
+        default: "upper",
+        required: false,
+        description: "The case the body is turned to."
+      }
+    ]
   end
 
-  def init(_settings), do: {:error, ["direction must be request or response"]}
+  # Settings are checked once, when the step is prepared; `call/3` gets the
+  # options this returns, from settings that passed the schema.
+  @impl Alternera.Plugin
+  def settings_opts(%Alternera.Plugin.Settings{values: values, direction: direction}),
+    do: {:ok, %{direction: direction, case: Map.fetch!(@cases, values["case"])}}
 
   # The step reads and writes its side's own body: the signature says so,
   # which puts the step in that side's body phase.
@@ -74,5 +87,5 @@ defmodule BodyCase.Plugin do
   defp change(body, :lower), do: String.downcase(body)
 
   defp own_body(direction),
-    do: %{in: Location.own_body(Location.phase_side(direction || :request)), path: nil}
+    do: Location.own_body_at(direction || :request)
 end

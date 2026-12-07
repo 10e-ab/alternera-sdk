@@ -16,6 +16,13 @@ defmodule Alternera.Plugin.Provisional.Files do
   the tenant has not stored, naming the digest (a plugin's `init/1` gets
   no tenant, so it cannot).
 
+  ## Context or tenant
+
+  Each function that names a tenant takes, first, either a context map
+  carrying `:tenant_id` (a step's context, or the editor's; the preferred
+  form, as `Provisional.Rate` and `Provisional.Outbound` take theirs) or
+  the tenant id itself.
+
   ## Export and import
 
   An export carries the files its pipelines' steps pin next to them,
@@ -38,6 +45,9 @@ defmodule Alternera.Plugin.Provisional.Files do
   """
 
   alias Alternera.Plugin.Host
+
+  @typedoc "A context map with `:tenant_id` (preferred), or the tenant id."
+  @type scope :: map() | String.t()
 
   @typedoc "What the application knows of a stored file."
   @type info :: %{
@@ -86,24 +96,24 @@ defmodule Alternera.Plugin.Provisional.Files do
   hold together: a new file past it is `{:error, :quota, %{used:,
   limit:}}`.
   """
-  @spec put(String.t(), String.t(), binary(), map(), keyword()) ::
+  @spec put(scope(), String.t(), binary(), map(), keyword()) ::
           {:ok, %{digest: String.t(), size: non_neg_integer(), new?: boolean()}}
           | {:error, :quota, %{used: non_neg_integer(), limit: non_neg_integer()}}
           | {:error, String.t()}
   def put(tenant_id, plugin_id, bytes, meta, opts \\ []),
-    do: Host.impl().plugin_file_put(tenant_id, plugin_id, bytes, meta, opts)
+    do: Host.impl().plugin_file_put(tenant(tenant_id), plugin_id, bytes, meta, opts)
 
   @doc "What is known of the tenant's stored file, without its bytes."
-  @spec info(String.t(), String.t(), String.t()) ::
+  @spec info(scope(), String.t(), String.t()) ::
           {:ok, info()} | :not_found | {:error, String.t()}
   def info(tenant_id, plugin_id, digest),
-    do: Host.impl().plugin_file_get(tenant_id, plugin_id, digest, :info)
+    do: Host.impl().plugin_file_get(tenant(tenant_id), plugin_id, digest, :info)
 
   @doc "The bytes of the tenant's stored file."
-  @spec bytes(String.t(), String.t(), String.t()) ::
+  @spec bytes(scope(), String.t(), String.t()) ::
           {:ok, binary()} | :not_found | {:error, String.t()}
   def bytes(tenant_id, plugin_id, digest),
-    do: Host.impl().plugin_file_get(tenant_id, plugin_id, digest, :bytes)
+    do: Host.impl().plugin_file_get(tenant(tenant_id), plugin_id, digest, :bytes)
 
   @doc """
   The bytes of a stored file of `plugin_id` by digest alone, whichever
@@ -120,24 +130,28 @@ defmodule Alternera.Plugin.Provisional.Files do
   refusing a file that cannot fit before costly work on it. `put/5`
   checks the quota again as it stores.
   """
-  @spec used_bytes(String.t(), String.t()) :: {:ok, non_neg_integer()} | {:error, String.t()}
-  def used_bytes(tenant_id, plugin_id), do: Host.impl().plugin_files_used(tenant_id, plugin_id)
+  @spec used_bytes(scope(), String.t()) :: {:ok, non_neg_integer()} | {:error, String.t()}
+  def used_bytes(tenant_id, plugin_id),
+    do: Host.impl().plugin_files_used(tenant(tenant_id), plugin_id)
 
   @doc """
   The tenant's stored files of `plugin_id`, newest first, without their
   bytes, each with `used_in`, the names of the pipelines whose steps pin
   it now: for a step that takes a file stored before instead of an upload.
   """
-  @spec list(String.t(), String.t()) ::
+  @spec list(scope(), String.t()) ::
           {:ok, [info() | %{used_in: [String.t()]}]} | {:error, String.t()}
-  def list(tenant_id, plugin_id), do: Host.impl().plugin_files_list(tenant_id, plugin_id)
+  def list(tenant_id, plugin_id), do: Host.impl().plugin_files_list(tenant(tenant_id), plugin_id)
 
   @doc """
   Removes the tenant's stored files, of any plugin, that nothing refers
   to (see "Removal") now rather than at the next hourly cleanup: for a
   new file that does not fit the quota.
   """
-  @spec reclaim(String.t()) ::
+  @spec reclaim(scope()) ::
           {:ok, %{removed: non_neg_integer(), bytes: non_neg_integer()}} | {:error, String.t()}
-  def reclaim(tenant_id), do: Host.impl().plugin_files_reclaim(tenant_id)
+  def reclaim(tenant_id), do: Host.impl().plugin_files_reclaim(tenant(tenant_id))
+
+  defp tenant(%{} = context), do: Map.get(context, :tenant_id)
+  defp tenant(tenant_id), do: tenant_id
 end

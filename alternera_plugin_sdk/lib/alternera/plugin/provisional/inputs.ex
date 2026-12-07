@@ -2,7 +2,7 @@ defmodule Alternera.Plugin.Provisional.Inputs do
   @moduledoc """
   Provisional: moved here from the Call step for plugins that pass inputs on,
   and a change to it needs a changelog line but no new major
-  (`docs/USER_PLUGINS_DESIGN.md`). The namespace has nothing to do with the
+  (the repository's `CHANGELOG.md`). The namespace has nothing to do with the
   context's `:provisional?` key.
 
   Named inputs a step passes on: to a pipeline it calls (a Call or For each

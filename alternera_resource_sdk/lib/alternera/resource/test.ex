@@ -58,6 +58,16 @@ defmodule Alternera.Resource.Test do
       {:error, {:already_started, _}} -> :ok
     end
 
+    # Ash's functions are the host's, in `public`: installed here, as the
+    # proxy's database holds them, since a package may not create them.
+    Ecto.Migrator.run(
+      Repo,
+      Application.app_dir(:alternera_resource_sdk, "priv/host_migrations"),
+      :up,
+      all: true,
+      log: false
+    )
+
     Migrations.migrate(domain, Path.join(priv, "migrations"), log: false)
 
     Sandbox.mode(Repo, :manual)

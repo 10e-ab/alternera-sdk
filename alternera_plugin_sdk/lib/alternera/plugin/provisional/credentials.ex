@@ -1,7 +1,7 @@
 defmodule Alternera.Plugin.Provisional.Credentials do
   @moduledoc """
   Provisional: added for Authorize, and a change to it needs a changelog
-  line but no new major (`docs/USER_PLUGINS_DESIGN.md`).
+  line but no new major (the repository's `CHANGELOG.md`).
 
   The credentials the application sends a request with, through
   `Alternera.Plugin.Host`. `authorization/3` asks for the

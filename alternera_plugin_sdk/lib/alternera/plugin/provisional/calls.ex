@@ -1,15 +1,17 @@
 defmodule Alternera.Plugin.Provisional.Calls do
   @moduledoc """
   Provisional: added for Script, and a change to it needs a changelog line but
-  no new major (`docs/USER_PLUGINS_DESIGN.md`). The namespace has nothing to do
+  no new major (the repository's `CHANGELOG.md`). The namespace has nothing to do
   with the context's `:provisional?` key.
 
   A step calling a pipeline of its tenant while it runs. `start/1` gives a
   handle, or nil where the runner offers none (a Call or For each step, a test,
   a preview). `call/3` runs a pipeline on the exchange as the step got it plus
-  what earlier calls wrote, and gives a new handle. `finish/2` puts the last
-  handle on the step's extras, and the runner goes on from the exchange the
-  calls left, with their outcomes nested under the step.
+  what earlier calls wrote, and gives a new handle. The step hands its last handle back as
+  `calls` in its result's extra (`{:ok, writes, summary, %{calls: handle}}`,
+  `Plugin.CallAdapter`), and the runner goes on from the exchange the calls
+  left, with their outcomes nested under the step. A plugin does not call
+  `finish/2`: the adapter does, with that handle.
 
   `call/3` must run in the process that runs the step: a plugin that does its
   work in a process of its own relays the call back, as `Plugins.Script.Sandbox`
@@ -49,7 +51,12 @@ defmodule Alternera.Plugin.Provisional.Calls do
     {reply, %{handle | state: state}}
   end
 
-  @doc "`extras` with what the calls left, for the step's result."
+  @doc """
+  `extras` with what the calls left, for the step's result. The adapter's,
+  not a plugin's: it calls this with the `calls` handle a step's result
+  carries. A plugin that put the key it writes (`:calls_state`) in its own
+  extra would have the result refused as an unknown extra.
+  """
   @spec finish(map(), handle()) :: map()
   def finish(extras, %{state: state}), do: Map.put(extras, :calls_state, state)
 end

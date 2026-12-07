@@ -2,9 +2,10 @@
 
 Alternera's look as function
 components a package can draw with no proxy around: `Alternera.UIKit` holds
-`icon/1`, `callout/1`, `badge/1`, `copy_button/1`, `disclosure/1` and
-`chart/1`. The proxy's own `<.callout>`, `<.alternera_badge>` and `<.chart>`
-call these, so a package draws the same markup as the proxy.
+`icon/1`, `callout/1`, `badge/1`, `copy_button/1` and `disclosure/1`. The
+proxy's own `<.callout>` and `<.alternera_badge>` call these, so a package
+draws the same markup as the proxy. There is no chart component here: the
+proxy's `<.chart>` is its own.
 
 Both UI contracts are built on it: `alternera_plugin_editor` (a step's
 editor, whose `Alternera.Plugin.Editor` delegates to it) and

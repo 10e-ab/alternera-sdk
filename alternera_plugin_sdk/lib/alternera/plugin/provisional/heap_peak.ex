@@ -1,7 +1,7 @@
 defmodule Alternera.Plugin.Provisional.HeapPeak do
   @moduledoc """
   Provisional: added for the runner and Script, and a change to it needs a
-  changelog line but no new major (`docs/USER_PLUGINS_DESIGN.md`).
+  changelog line but no new major (the repository's `CHANGELOG.md`).
 
   The most memory a step's process reached, as its heap limit
   (`StepHeap`, `max_heap_size` with `include_shared_binaries`) counts it:

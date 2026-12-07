@@ -2,7 +2,7 @@ defmodule Alternera.Plugin.Provisional.SavedOutput do
   @moduledoc """
   Provisional: moved here from the Request step for plugins that reach
   outside the proxy, and a change to it needs a changelog line but no new
-  major (`docs/USER_PLUGINS_DESIGN.md`). The namespace has nothing to do with
+  major (the repository's `CHANGELOG.md`). The namespace has nothing to do with
   the context's `:provisional?` key.
 
   What a step that reaches outside the proxy (`side_effect?/0`) gives the

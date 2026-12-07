@@ -46,7 +46,7 @@ defmodule Alternera.Plugin.Test.Contract do
 
   @doc "The contract tests for `plugin`; `settings:` adds settings to try, `stream_bodies:` bodies."
   # The branches and the length credo counts are the bodies of the tests
-  # the macro writes, one `describe` of thirteen; splitting the quote would
+  # the macro writes, one `describe` of seventeen; splitting the quote would
   # scatter them.
   # credo:disable-for-next-line Credo.Check.Refactor.CyclomaticComplexity
   defmacro plugin_contract(plugin, opts \\ []) do
@@ -154,9 +154,18 @@ defmodule Alternera.Plugin.Test.Contract do
         end
 
         test "refuses garbage settings with messages, never a raise" do
-          for garbage <- [%{"no-such-setting" => 1}, %{"request" => "x", "timeout_ms" => "x"}] do
-            assert {:error, [message | _]} = PluginTest.call(@contract_plugin, :init, [garbage])
-            assert is_binary(message)
+          assert {:error, [message | _]} =
+                   PluginTest.call(@contract_plugin, :init, [%{"no-such-setting" => 1}])
+
+          assert is_binary(message)
+
+          # Its own keys, each holding a value of a type the schema does
+          # not give it: refused with messages or accepted, never a raise.
+          case PluginTest.call(@contract_plugin, :init, [
+                 PluginTest.mistyped_settings(@contract_plugin)
+               ]) do
+            {:ok, _opts} -> :ok
+            {:error, [message | _]} -> assert is_binary(message)
           end
         end
 
@@ -226,6 +235,10 @@ defmodule Alternera.Plugin.Test.Contract do
           end
 
           assert PluginTest.part_skip_problems(@contract_plugin) == []
+        end
+
+        test "casts its settings from its schema, when it declares settings: :cast" do
+          assert PluginTest.cast_problems(@contract_plugin, @contract_settings) == []
         end
 
         test "names an editor and describes a step" do

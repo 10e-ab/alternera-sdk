@@ -67,6 +67,10 @@ defmodule Alternera.Resource.Test.Contract do
         Contract.assert_keeps_shared_functions(@contract_priv)
       end
 
+      test "#{inspect(domain)}'s migrations keep to the package's schema and name" do
+        Contract.assert_package_migrations(unquote(domain), @contract_priv)
+      end
+
       for resource <- Contract.resources(domain) do
         @contract_resource resource
 
@@ -190,6 +194,55 @@ defmodule Alternera.Resource.Test.Contract do
     end
 
     :ok
+  end
+
+  # Every package migrates the same database, and every package's
+  # migrations are modules under `Alternera.Resource.Repo.Migrations` (the
+  # repo `ash.codegen` names them for). A function created outside the
+  # package's schema would replace the host's (Ash's own are installed by
+  # the host, and a package's `CREATE OR REPLACE FUNCTION ash_*` would
+  # redefine them for every tenant); a module not named for the package
+  # (`Initial`) collides with another package's.
+  @create_function ~r/CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\s+((?:"[^"]+"|[A-Za-z_][\w$]*)(?:\s*\.\s*(?:"[^"]+"|[A-Za-z_][\w$]*))?)/i
+  @migration_module ~r/defmodule\s+Alternera\.Resource\.Repo\.Migrations\.([A-Za-z0-9_.]+)\s+do/
+
+  @doc false
+  def assert_package_migrations(domain, priv) do
+    schema = Alternera.Resource.Migrations.schema(domain)
+    prefix = Macro.camelize(domain.__resource_package__().id)
+
+    for path <- Path.wildcard(Path.join([priv, "migrations", "*.exs"])) do
+      source = File.read!(path)
+
+      for [_whole, name] <- Regex.scan(@create_function, source),
+          not own_schema?(name, schema) do
+        flunk(
+          "#{path} creates a function outside the package's schema (#{name}): it would " <>
+            "replace the host's. Ash's functions are the host's: delete their `execute`s from " <>
+            "the extensions migration `ash.codegen` writes; a function of the package's own " <>
+            "goes in its schema, as \"#{schema}\".name"
+        )
+      end
+
+      for [_whole, module] <- Regex.scan(@migration_module, source),
+          not String.starts_with?(module, prefix) do
+        flunk(
+          "#{path} defines Alternera.Resource.Repo.Migrations.#{module}: every package's " <>
+            "migrations share that namespace, so a package names its own " <>
+            "Alternera.Resource.Repo.Migrations.#{prefix}*: generate them with a name that " <>
+            "starts with the package id (`mix ash.codegen #{domain.__resource_package__().id}_initial ...`)"
+        )
+      end
+    end
+
+    :ok
+  end
+
+  defp own_schema?(name, schema) do
+    case String.split(name, ".", parts: 2) do
+      [qualifier, _function] -> qualifier |> String.trim() |> String.trim("\"") == schema
+      [_unqualified] -> false
+    end
   end
 
   @doc false

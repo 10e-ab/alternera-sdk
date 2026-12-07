@@ -420,20 +420,37 @@ Generate them in the package with `ash.codegen`, never by hand and never with
 repo's config resolves against the SDK's directory.
 
 ```bash
-mix ash.codegen initial --migration-path priv/resource_repo/migrations --snapshot-path priv/resource_snapshots
+mix ash.codegen my_initial --migration-path priv/resource_repo/migrations --snapshot-path priv/resource_snapshots
 ```
+
+Start every migration's name with your package id (`my_initial`,
+`my_add_status`): codegen names the module for the repo,
+`Alternera.Resource.Repo.Migrations.MyInitial`, and every package's
+migrations share that namespace, so two packages' `Initial` would be the same
+module. The contract kit refuses a migration module that does not start with
+the package id in camel case.
 
 Commit both directories. Read the migration once: it creates the schema, each
 table and its `_versions` table, the `(tenant_id, id)` keys, your identities
 and your references, each matched on the tenant.
 A change to a resource later is a new migration made the same way.
 
-Codegen also writes an extensions migration (ash-functions, citext). On the
-proxy's own database it changes nothing; on a resource database of its own it
-is what installs them. Empty its `down` (`def down, do: :ok`): the one
-codegen writes drops Ash's functions, which on the proxy's database the
-proxy's own tables use, and the contract kit fails on a migration that
-drops functions.
+Codegen also writes an extensions migration (ash-functions, citext). Ash's
+functions (`ash_elixir_or`, `ash_raise_error` and the rest) are the host's:
+the proxy installs them in its database, and the contract kit's test database
+gets them from the kit. Edit that migration before you commit it:
+
+* delete every `execute` that creates a function from its `up`, keeping
+  `CREATE EXTENSION IF NOT EXISTS "citext"`: an unqualified
+  `CREATE OR REPLACE FUNCTION ash_*` runs in the host's schema and would
+  replace the host's functions for every tenant;
+* empty its `down` (`def down, do: :ok`): the one codegen writes drops Ash's
+  functions, which the proxy's own tables use.
+
+The contract kit fails on a migration that creates a function outside the
+package's schema or drops one. A function of the package's own is created in
+its schema, `"resources_<package id>".name`. A later codegen run may write a
+new extensions migration (when Ash's functions change); edit it the same way.
 
 ## Testing it
 
