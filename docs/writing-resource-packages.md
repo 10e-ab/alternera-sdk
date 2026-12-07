@@ -27,7 +27,7 @@ defmodule MyResources.MixProject do
       app: :my_resources,
       version: "0.1.0",
       elixir: "~> 1.19",
-      deps: [{:alternera_resource_sdk, "~> 0.9.0"}]
+      deps: [{:alternera_resource_sdk, "~> 0.10.0"}]
     ]
   end
 
@@ -217,7 +217,7 @@ function call away. The contract is the `alternera_resource_ui` package:
 
 ```elixir
 # mix.exs
-{:alternera_resource_ui, "~> 0.9.0"},
+{:alternera_resource_ui, "~> 0.10.0"},
 {:lazy_html, ">= 0.1.0", only: :test}
 ```
 
