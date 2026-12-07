@@ -4,6 +4,34 @@ Every change to a contract in this repository gets a line here, by package.
 A change to a `Provisional` module needs a line but no new major (see "What
 is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
 
+## Unreleased
+
+### alternera_plugin_sdk
+
+Fixed:
+
+- Lenient `load/1` of a `settings: :cast` plugin skips a row that
+  `settings_opts/1` refuses with a `SettingError` keyed inside it, as it
+  skips a row the schema refuses: the row is left out (stored indexes
+  kept), named in `skipped`, and the hook runs again on the rest, a
+  bounded number of times. A hook error outside every row, or a plain
+  message, still fails the load. `init/1` stays strict.
+- `settings_opts/1` answering `{:error, []}` refuses with
+  `"settings_opts/1 refused the settings"` instead of no message.
+
+Added:
+
+- `key_pattern` on a `:map` field: each key matches it (a header map's
+  names), refused at `[map, key]` with rule `:pattern`.
+- A variant's `only:` is enforced by `cast`: a row of that variant on
+  settings whose named top-level key (`"direction"`) holds another value
+  is refused at its tag, rule `:variant`, `"type query is only for a
+  direction of request"`.
+  It reads the top level with defaults filled in, and takes atom values
+  as their strings. `Settings.schema_problems/3` (so the contract kit)
+  refuses an `only` that is not a map of top-level keys to lists of
+  strings.
+
 ## 0.10.0 (2026-12-07)
 
 ### Schema-driven settings (alternera_plugin_sdk, alternera_plugin_editor: minor)

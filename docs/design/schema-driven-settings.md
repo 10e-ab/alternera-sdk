@@ -205,7 +205,15 @@ rows; `kept_rows` maps them to their stored indexes, `skipped` lists the
 paths left out, `raw` is as stored). Renumbering the kept rows would point
 a row's templates at another row's stored path. It still refuses settings that are not an
 object, a wrong or missing direction, a missing required top-level field,
-a broken top-level rule, and whatever `settings_opts/1` refuses. For a `refuses:` plugin, whose
+a broken top-level rule, and whatever `settings_opts/1` refuses outside
+a row. An error `settings_opts/1` keys inside a list row skips that row
+too (0.10.1): the hook's checks are the ones the schema cannot say, and a
+plugin that checked rows in `init/1` used to skip them in its `load/1`;
+the hook then runs again on the rest, a bounded number of rounds. The two
+schema gaps that pushed row checks into the hook are closed: `key_pattern`
+on a `:map` checks its keys, and a variant's `only:` is enforced (against
+the top level with defaults filled in; `schema_problems/3` refuses an
+`only` of another shape). For a `refuses:` plugin, whose
 `load/1` the call adapter generates, `CallAdapter.load/2` checks
 `on_refusal` and the configuration-only keys as `init/2` does and loads
 the rest with `Settings.load/2`; `cast` itself ignores `on_refusal`.

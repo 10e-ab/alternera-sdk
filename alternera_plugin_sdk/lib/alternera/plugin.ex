@@ -865,6 +865,12 @@ defmodule Alternera.Plugin do
     * `kinds` — the location kinds (`in`) a location field takes.
     * `fields` with `additional: true` — a `:map` that also takes keys
       it does not list.
+    * `key_pattern` — a regular expression's source each key of a `:map`
+      matches (every key of one without `fields`, the others of one with
+      `additional: true`); a key it refuses is an error at that key.
+    * a variant's `only` (`t:schema_variants/0`) — enforced: a row of that
+      variant on settings whose named top-level key holds another value
+      is an error at the row's tag.
     * `rules` — on a `:map` with `fields`, or on a list's `item` (`%{fields:
       ..., rules: ...}`) or variant: the rules over that object or each
       row (`Alternera.Plugin.Settings`, "Rules"). The top level's are
@@ -907,7 +913,8 @@ defmodule Alternera.Plugin do
           optional(:allows) => [:request | :response | :answer],
           optional(:kinds) => [atom() | String.t()],
           optional(:additional) => boolean(),
-          optional(:rules) => [Alternera.Plugin.Settings.rule()]
+          optional(:rules) => [Alternera.Plugin.Settings.rule()],
+          optional(:key_pattern) => String.t()
         }
 
   @typedoc """

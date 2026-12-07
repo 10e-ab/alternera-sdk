@@ -117,7 +117,10 @@ at its field; plain strings land in the step's error box.
 longer lists, an optional value that no longer passes and a list row with
 anything wrong in it, and names each in what it skipped; a wrong
 direction, a missing required top-level field, a broken top-level rule or an error from
-`settings_opts/1` still refuses the step. It never edits the stored
+`settings_opts/1` outside a row still refuses the step; an error
+`settings_opts/1` keys inside a list row skips that row like a schema
+error, and the hook runs again on the rest (`init/1` refuses both). It
+never edits the stored
 settings, so a kept row keeps its stored index: a list in `values` holds
 only the kept rows, and a plugin that names a row by its index (a
 template's path, an error's key) walks the list with
