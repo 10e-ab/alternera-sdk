@@ -105,9 +105,9 @@ need Elixir 1.19 or later:
 ```elixir
 defp deps do
   [
-    {:alternera_plugin_sdk, "~> 0.9.0"},
+    {:alternera_plugin_sdk, "~> 0.10.0"},
     # Only with a step editor of your own:
-    {:alternera_plugin_editor, "~> 0.9.0"}
+    {:alternera_plugin_editor, "~> 0.10.0"}
   ]
 end
 ```

@@ -17,10 +17,10 @@ you choose.
 # mix.exs
 defp deps do
   [
-    {:alternera_plugin_sdk, "~> 0.9.0"},
+    {:alternera_plugin_sdk, "~> 0.10.0"},
     # For the step editor (`editor/0`), unless the plugin names one of the
     # proxy's built-in editors:
-    {:alternera_plugin_editor, "~> 0.9.0"}
+    {:alternera_plugin_editor, "~> 0.10.0"}
   ]
 end
 ```

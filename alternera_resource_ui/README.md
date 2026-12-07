@@ -6,7 +6,7 @@ its resources, which the proxy draws in its generated Resources page, in
 place of it, at a page of the package's own, or as a Workbench tab. It
 builds on `alternera_resource_sdk` and `alternera_ui_kit`.
 
-    {:alternera_resource_ui, "~> 0.9.0"}
+    {:alternera_resource_ui, "~> 0.10.0"}
 
 [Writing a resource package](https://github.com/10e-ab/alternera-sdk/blob/main/docs/writing-resource-packages.md#your-own-ui)
 ("Your own UI") is the guide.
