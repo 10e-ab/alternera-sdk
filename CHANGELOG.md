@@ -16,6 +16,13 @@ Fixed:
   kept), named in `skipped`, and the hook runs again on the rest, a
   bounded number of times. A hook error outside every row, or a plain
   message, still fails the load. `init/1` stays strict.
+- `cast` reads a number stored as text, as the plugins' own `init/1`
+  did and as form posts store it: an `:integer` takes a string that is,
+  trimmed, an optional sign and digits (`"5"`, `" 404"`, `"-2"`); a
+  `:number` also a decimal with digits on both sides of its point
+  (`"2.5"`). `range` applies to the number and `values` holds it; `raw`
+  and the stored settings keep the text. Other text (`"5s"`, `"1e3"`,
+  `".5"`, `""`, and `"5.0"` for an `:integer`) is refused as before.
 - `settings_opts/1` answering `{:error, []}` refuses with
   `"settings_opts/1 refused the settings"` instead of no message.
 

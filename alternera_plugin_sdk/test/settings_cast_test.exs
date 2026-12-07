@@ -407,6 +407,59 @@ defmodule Alternera.Plugin.SettingsCastTest do
     end
   end
 
+  describe "numbers stored as text" do
+    @numbers [
+      %{key: "n", type: :integer, required: false, range: {1, 600}, description: "N."},
+      %{key: "x", type: :number, required: false, description: "X."}
+    ]
+
+    test "an :integer reads a trimmed, optionally signed string of digits as its number" do
+      for {text, number} <- [{"5", 5}, {" 404 ", 404}, {"+7", 7}, {"0012", 12}] do
+        settings = %{"n" => text}
+        assert {:ok, cast} = Settings.cast_schema(@numbers, settings)
+        assert cast.values["n"] === number
+        assert cast.raw == settings
+      end
+    end
+
+    test "an :integer refuses any other text, and the range applies to the number" do
+      for text <- ["5s", "5.0", "1e3", "  ", "-", "5 5", "0x10"] do
+        assert {:error, [%SettingError{key: ["n"], rule: :type}]} =
+                 Settings.cast_schema(@numbers, %{"n" => text}),
+               "accepted #{inspect(text)}"
+      end
+
+      assert {:error, [%SettingError{key: ["n"], rule: :range}]} =
+               Settings.cast_schema(@numbers, %{"n" => "-2"})
+
+      assert {:error, [%SettingError{key: ["n"], rule: :range}]} =
+               Settings.cast_schema(@numbers, %{"n" => "601"})
+
+      # "" is absent where a Configuration step may fill the field; elsewhere
+      # it is text that is no number.
+      assert {:error, [%SettingError{key: ["n"], rule: :type}]} =
+               Settings.cast_schema(@numbers, %{"n" => ""}, configurable: [])
+    end
+
+    test "a stored digit string loads as its number" do
+      assert {:ok, %{"calls" => 5}} =
+               Throttle.init(%{"name" => "a", "calls" => " 5", "per_ms" => "1"})
+    end
+
+    test "a :number also reads a decimal with digits on both sides of its point" do
+      for {text, number} <- [{"2", 2}, {" -2.5", -2.5}, {"0.25", 0.25}] do
+        assert {:ok, cast} = Settings.cast_schema(@numbers, %{"x" => text})
+        assert cast.values["x"] === number
+      end
+
+      for text <- [".5", "5.", "1e3", "2,5", "  ", "abc"] do
+        assert {:error, [%SettingError{key: ["x"], rule: :type}]} =
+                 Settings.cast_schema(@numbers, %{"x" => text}),
+               "accepted #{inspect(text)}"
+      end
+    end
+  end
+
   describe "a map's key_pattern and a variant's only" do
     @schema [
       %{key: "headers", type: :map, required: false, key_pattern: "^[a-z-]+$", description: "H."},

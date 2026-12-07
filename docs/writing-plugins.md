@@ -91,7 +91,13 @@ type, an enum value it does not list, a number outside `range`, a
 location that does not parse or that the step's direction cannot read or
 write, a To row that does not parse, a missing required field (unless a
 Configuration step may fill it), and a broken rule. It fills in each
-`default`. Each error is an `Alternera.Plugin.SettingError` with its path
+`default`. A number stored as text, as a form post stores it, is read as
+its number (0.10.1): for an `:integer`, a string that is, trimmed, an
+optional sign and digits (`"5"`, `" 404"`); for a `:number`, also a
+decimal with digits on both sides of its point (`"2.5"`). `range`
+applies to the number and `values` holds it; `raw` and the stored
+settings keep the text. Other text (`"5s"`, `"1e3"`, `".5"`, `"5.0"` for
+an `:integer`) is refused. Each error is an `Alternera.Plugin.SettingError` with its path
 in the settings, so the step editor shows it at its field; `init/1`
 answers them as words (`"case must be upper or lower"`, `"Set value 2:
 to: …"`). The schema keys it reads (`default`, `min_length`,

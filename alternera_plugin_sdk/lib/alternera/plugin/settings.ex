@@ -58,6 +58,13 @@ defmodule Alternera.Plugin.Settings do
   with `null: false` refuses an explicit nil), or, for a field a
   Configuration step may fill, when it is empty (`""`, `[]`, `%{}`).
 
+  An `:integer` takes a string that is, trimmed, an optional sign and
+  digits (`"5"`, `" 404"`, `"-2"`: what a form post stores) as its number;
+  a `:number` also a decimal with digits on both sides of its point
+  (`"2.5"`). `range` then applies to the number and `values` holds it;
+  `raw` keeps the text. Other text (`"5s"`, `"1e3"`, `".5"`, `""`, and
+  `"5.0"` for an `:integer`) is refused as before.
+
   ## Rules
 
   Each names keys of the object it is given for. A key is set when the
@@ -864,11 +871,30 @@ defmodule Alternera.Plugin.Settings do
   defp cast_value(%{type: :integer} = field, value, at, ctx) when is_integer(value),
     do: in_range(field, value, at, ctx, "a whole number")
 
+  # Form posts store numbers as text: a trimmed string of digits, with an
+  # optional sign, is read as its number (`values` holds the number, `raw`
+  # the text). Nothing else is: not "5s", "5.0", "1e3" or "".
+  defp cast_value(%{type: :integer} = field, value, at, ctx) when is_binary(value) do
+    case numeral(value, ~r/\A[+-]?[0-9]+\z/) do
+      {:ok, number} -> cast_value(field, number, at, ctx)
+      :error -> fail(ctx, at, field, :type, "must be #{range_text(field, "a whole number")}")
+    end
+  end
+
   defp cast_value(%{type: :integer} = field, _value, at, ctx),
     do: fail(ctx, at, field, :type, "must be #{range_text(field, "a whole number")}")
 
   defp cast_value(%{type: :number} = field, value, at, ctx) when is_number(value),
     do: in_range(field, value, at, ctx, "a number")
+
+  # As `:integer`, and a decimal with digits on both sides of its point
+  # ("2.5" reads as 2.5, "2" as 2); no exponent, no bare point.
+  defp cast_value(%{type: :number} = field, value, at, ctx) when is_binary(value) do
+    case numeral(value, ~r/\A[+-]?[0-9]+(\.[0-9]+)?\z/) do
+      {:ok, number} -> cast_value(field, number, at, ctx)
+      :error -> fail(ctx, at, field, :type, "must be #{range_text(field, "a number")}")
+    end
+  end
 
   defp cast_value(%{type: :number} = field, _value, at, ctx),
     do: fail(ctx, at, field, :type, "must be #{range_text(field, "a number")}")
@@ -965,6 +991,16 @@ defmodule Alternera.Plugin.Settings do
 
   # A type `cast` does not know is taken as it is.
   defp cast_value(_field, value, _at, ctx), do: {:ok, value, ctx}
+
+  defp numeral(text, form) do
+    text = String.trim(text)
+
+    cond do
+      not Regex.match?(form, text) -> :error
+      String.contains?(text, ".") -> {:ok, elem(Float.parse(text), 0)}
+      true -> {:ok, String.to_integer(text)}
+    end
+  end
 
   # A map's own keys (`key_pattern`), each refused at its key: the
   # schema says them when the map lists no fields, or takes others.

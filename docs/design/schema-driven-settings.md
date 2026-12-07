@@ -218,6 +218,20 @@ the top level with defaults filled in; `schema_problems/3` refuses an
 `on_refusal` and the configuration-only keys as `init/2` does and loads
 the rest with `Settings.load/2`; `cast` itself ignores `on_refusal`.
 
+Numbers stored as text (0.10.1). The plugins' own `init/1` read a
+trimmed digit string as its number (Rate limit's `requests`,
+`per_seconds`, `burst`, Assert caller's `lifetime_seconds`, Fail's
+`status`), and form posts store numbers as strings, so real settings hold
+`"5"` and `" 404"`. `cast` reads them the same way: an `:integer` takes
+an optional sign and digits, nothing else (not `"5s"`, `"5.0"`, `""`); a
+`:number` also takes a decimal with digits on both sides of its point
+(`"2.5"` reads as 2.5, `"2"` as 2), and no exponent or bare point. The
+`:number` choice keeps one rule for both (what a person types in a form
+field, no notation a form would not produce) without widening what an
+`:integer` takes. `range` applies to the number, `values` holds it, and
+`raw` and what is stored stay as they are. `""` stays absent where a
+Configuration step may fill the field, as for any type.
+
 The structured errors also come out separately for the editor (below),
 through `Alternera.Plugin.Settings.errors(module, settings)`, which runs
 `cast` and the hook and returns the structs. The host's save path calls
