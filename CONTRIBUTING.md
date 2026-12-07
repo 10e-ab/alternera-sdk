@@ -36,13 +36,14 @@ the proxy (`test/alternera/plugin/sdk_dependencies_test.exs`,
 run its suite against a change here, as above, before tagging a release.
 
 The guides in `docs/` describe the contract: a change to it updates them in
-the same commit.
+the same commit, and adds a line to `CHANGELOG.md`.
 
 ## Releasing
 
 1. Run Alternera's tests against `main` here (above).
-2. Bump `@version` in the five `mix.exs` files, tag `v<version>`, and
-   publish them to Hex (below).
+2. Bump `@version` in the five `mix.exs` files, retitle `CHANGELOG.md`'s
+   "Unreleased" section with the version, tag `v<version>`, and publish
+   them to Hex (below).
 3. In Alternera, change the requirement in every `sdk/1` (the root
    `mix.exs`, each package under `packages/`, `examples/my_script`); a test
    there fails if the copies disagree.

@@ -2,7 +2,7 @@ defmodule Alternera.Plugin.Provisional.Outbound do
   @moduledoc """
   Provisional: added for plugins that run processes of their own, and a
   change to it needs a changelog line but no new major
-  (`docs/USER_PLUGINS_DESIGN.md`). The namespace has nothing to do with the
+  (the repository's `CHANGELOG.md`). The namespace has nothing to do with the
   context's `:provisional?` key.
 
   A step's HTTP call out of the proxy, made the way a Request step makes its

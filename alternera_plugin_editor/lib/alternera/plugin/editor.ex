@@ -57,6 +57,16 @@ defmodule Alternera.Plugin.Editor do
     * `errors`: the messages the last save was refused with for this step, a
       list of strings, `[]` without any. The messages about its Id and
       Description, which the card shows, are left out.
+    * `setting_errors`: the same refusal by key, for a `settings: :cast`
+      plugin: `Alternera.Plugin.SettingError`s
+      (`Alternera.Plugin.Settings.errors/2`), each with its path in the
+      settings, its role and rule, `[]` without any or for a plugin whose
+      errors are only words. An editor finds a field's error by its key
+      (`RowErrors.at/2`, `RowErrors.split_keyed/6`,
+      `LocationPicker.error_for/4`) and falls back to `errors`' words.
+    * `plugin_module`: the plugin's module, for an editor that draws from
+      its schema (`Alternera.Plugin.Editor.Default`), or nil where the host
+      gives none.
     * `read_only`: a boolean. When true the pipeline editor ignores what an
       editor reports, so an editor refuses its events and logs them.
     * `starter`: the source last generated for the step, or nil. An editor
@@ -211,7 +221,94 @@ defmodule Alternera.Plugin.Editor do
             json_paths name_hints played_header_names step_input? input_as_recorded?
             starter pipelines pipeline_id calls_back exchange_id granted_proxy_users
             editing_in steps_before step_id cache_ids store_names current_user_id api_definitions
-            shared_names configured pair notify)a
+            shared_names configured pair setting_errors plugin_module notify)a
+
+  @doc """
+  Makes a LiveComponent a step editor, with what every step editor
+  writes by hand:
+
+    * `use Phoenix.LiveComponent`, `import Alternera.Plugin.Editor` and
+      `require Logger`;
+    * `update/2` (overridable): the props assigned, `read_only` false,
+      `errors`, `setting_errors` and `shared_names` `[]` until given, and
+      the `prefix` the editor was mounted with kept when an update brings
+      none (`Alternera.Plugin.Editor.Base.update_props/2`);
+    * a read-only guard around the editor's `handle_event/3`: while
+      `read_only`, every event is logged and refused; an event no clause
+      takes is logged and ignored, not a crash;
+    * `put_settings/2`, to report new settings once.
+
+  The base's `update/2` and its wrapper around `handle_event/3` carry
+  `@impl true`, so the editor marks its own callbacks (`render/1`,
+  `handle_event/3`, a `mount/1`) with `@impl true` too, or the compiler
+  warns about the ones it does not.
+
+  `put_settings/2` and `update_props/2` live in `Alternera.Plugin.Editor.Base`
+  and are imported only by this `use`: a bare `import Alternera.Plugin.Editor`
+  brings neither, so an editor with functions of those names compiles as
+  before.
+
+        defmodule MyPlugin.Editor do
+          use Alternera.Plugin.Editor
+
+          @impl true
+          def render(assigns), do: ~H"<div id={@id}>...</div>"
+
+          @impl true
+          def handle_event("name", %{"value" => value}, socket),
+            do: {:noreply, put_settings(socket, put_text(socket.assigns.settings, "name", value))}
+        end
+  """
+  defmacro __using__(_opts) do
+    quote do
+      use Phoenix.LiveComponent
+      import Alternera.Plugin.Editor
+      # The base's own functions come from a module of their own, so a bare
+      # `import Alternera.Plugin.Editor` (an editor not on the base, which
+      # may define a `put_settings/2` of its own) brings none of them.
+      import Alternera.Plugin.Editor.Base, only: [put_settings: 2, update_props: 2]
+      require Logger
+
+      @before_compile Alternera.Plugin.Editor
+
+      @impl true
+      def update(assigns, socket),
+        do: {:ok, Alternera.Plugin.Editor.Base.update_props(socket, assigns)}
+
+      defoverridable update: 2
+    end
+  end
+
+  @doc false
+  defmacro __before_compile__(env) do
+    if Module.defines?(env.module, {:handle_event, 3}, :def) do
+      quote do
+        defoverridable handle_event: 3
+
+        @impl true
+        def handle_event(event, params, socket) do
+          if socket.assigns[:read_only] == true do
+            Alternera.Plugin.Editor.Base.refused_read_only(__MODULE__, event)
+            {:noreply, socket}
+          else
+            try do
+              super(event, params, socket)
+            rescue
+              error in FunctionClauseError ->
+                Alternera.Plugin.Editor.Base.unknown_event(
+                  __MODULE__,
+                  error,
+                  __STACKTRACE__,
+                  event
+                )
+
+                {:noreply, socket}
+            end
+          end
+        end
+      end
+    end
+  end
 
   @doc "The assigns every step editor gets, in the order the pipeline editor passes them."
   @spec props() :: [atom()]

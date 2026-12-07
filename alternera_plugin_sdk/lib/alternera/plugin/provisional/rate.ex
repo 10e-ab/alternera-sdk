@@ -1,7 +1,7 @@
 defmodule Alternera.Plugin.Provisional.Rate do
   @moduledoc """
   Provisional: added for Rate limit, and a change to it needs a changelog line
-  but no new major (`docs/USER_PLUGINS_DESIGN.md`).
+  but no new major (the repository's `CHANGELOG.md`).
 
   A rate counted per key, through `Alternera.Plugin.Host`: `check/3`
   counts one request of `key` against `rate` and answers `:ok`, or

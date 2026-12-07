@@ -325,7 +325,14 @@ defmodule Alternera.Plugin.Editor.TargetList do
 
   # An error about the To list as a whole: a target's that names no row
   # of the list.
-  defp list_error(rest) do
+  defp list_error(%{setting_errors: [_ | _] = setting_errors}, _rest) do
+    case Enum.find(setting_errors, &(&1.key in [["targets"], ["target"]])) do
+      nil -> nil
+      error -> RowErrors.field_text(error)
+    end
+  end
+
+  defp list_error(_assigns, rest) do
     Enum.find(rest, &(LocationPicker.role_of_error(&1) == "target"))
   end
 
@@ -334,6 +341,11 @@ defmodule Alternera.Plugin.Editor.TargetList do
   attr :outputs, :list, required: true, doc: "the plugin's registered outputs"
   attr :side, :string, required: true
   attr :errors, :list, default: []
+
+  attr :setting_errors, :list,
+    default: [],
+    doc:
+      "the step's errors by key (`Alternera.Plugin.SettingError`): with any, each row's is found by its key under `targets`, else by its text"
 
   attr :hints, :map,
     required: true,
@@ -358,12 +370,19 @@ defmodule Alternera.Plugin.Editor.TargetList do
 
   @doc "The To list: its rows, their errors and Add target."
   def list(assigns) do
-    {row_errors, rest} = row_errors(assigns.errors, length(assigns.rows))
+    {row_errors, rest} =
+      RowErrors.split_keyed(
+        assigns.setting_errors,
+        assigns.errors,
+        "targets",
+        "To row",
+        length(assigns.rows)
+      )
 
     assigns =
       assigns
       |> assign(:row_errors, row_errors)
-      |> assign(:list_error, list_error(rest))
+      |> assign(:list_error, list_error(assigns, rest))
 
     ~H"""
     <div id={"#{@prefix}-to"} class="space-y-1.5">

@@ -1,7 +1,7 @@
 defmodule Alternera.Plugin.Provisional.SecretReads do
   @moduledoc """
   Provisional: added for the Script step, and a change to it needs a
-  changelog line but no new major (`docs/USER_PLUGINS_DESIGN.md`).
+  changelog line but no new major (the repository's `CHANGELOG.md`).
 
   What a script run read from a store the tenant marked secret
   (`Provisional.Store.secret?/2`), and what that means for what the run

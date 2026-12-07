@@ -19,7 +19,10 @@ defmodule Alternera.Plugin.Secret do
 
   @type t :: %__MODULE__{name: String.t(), value: String.t()}
 
-  @reference ~r/\A\{\{secret\.([A-Za-z0-9_]+)(?:\.[A-Za-z0-9_-]{22})?\}\}\z/
+  # A tenant variable's name is `[A-Z0-9_]+` (the proxy's `TenantVars`),
+  # here, in `@references` and in `Plugin.Inputs`; a stamp is the 22
+  # characters the proxy's `WireSecrets` appends.
+  @reference ~r/\A\{\{secret\.([A-Z0-9_]+)(?:\.[A-Za-z0-9_-]{22})?\}\}\z/
   # Every tenant variable reference of a text (`values/4`).
   @references ~r/\{\{(secret\.)?([A-Z0-9_]+)\}\}/
   # The shortest secret `scrub/2` replaces.

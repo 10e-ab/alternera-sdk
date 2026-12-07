@@ -11,7 +11,9 @@ defmodule Alternera.Plugin.Test do
       {:ok, body, summary} = Plugin.Test.run_step(step, :response_body, "{}")
 
   What a plugin asks of the proxy (`Alternera.Plugin.Host`) is answered by
-  `Alternera.Plugin.Test.Host`, with no setup.
+  `Alternera.Plugin.Test.Host`, with no setup: under `mix test` the SDK
+  falls back to it when the application configures no host
+  (`Alternera.Plugin.Host`).
   """
 
   alias Alternera.Plugin
@@ -35,6 +37,102 @@ defmodule Alternera.Plugin.Test do
   """
   @spec call(module(), atom(), list()) :: term()
   def call(plugin, function, args), do: apply(plugin, function, args)
+
+  @doc """
+  `plugin`'s settings keys (`settings_schema/0`), each holding a value of a
+  type the schema does not give it: what the contract kit feeds `init/1`
+  to check that it refuses with messages rather than raising.
+  """
+  @spec mistyped_settings(module()) :: map()
+  def mistyped_settings(plugin) do
+    Map.new(plugin.settings_schema(), fn field -> {field.key, mistyped(Map.get(field, :type))} end)
+  end
+
+  defp mistyped(type) when type in [:integer, :number, :boolean, :map, :list], do: "x"
+  defp mistyped(:enum), do: 12_345
+  defp mistyped(_string_or_other), do: [12_345]
+
+  @doc """
+  What is wrong with a `settings: :cast` plugin's schema-driven settings,
+  as messages, `[]` for a plugin that is not one: its schema's own
+  problems (`Alternera.Plugin.Settings.schema_problems/2`), and a round
+  trip from the first of `settings` that casts cleanly (none casting is a
+  problem) — an unknown key is refused at its key, each required field
+  without a default that only the step sets is refused at its key when
+  deleted, and each field set to a value of the wrong type is refused at
+  or under its key.
+  """
+  @spec cast_problems(module(), [map()]) :: [String.t()]
+  def cast_problems(plugin, settings) do
+    alias Alternera.Plugin.Settings
+
+    if Settings.cast?(plugin) do
+      schema = plugin.settings_schema()
+      directional = [directional: Map.get(plugin.__plugin__(), :directional, false) == true]
+
+      rules =
+        if function_exported?(plugin, :settings_rules, 0), do: plugin.settings_rules(), else: []
+
+      case Enum.find(settings, &match?({:ok, _}, Settings.cast(plugin, &1))) do
+        nil ->
+          Settings.schema_problems(schema, rules, directional) ++
+            ["casts none of the contract's settings: #{inspect(settings)}"]
+
+        base ->
+          Settings.schema_problems(schema, rules, directional) ++
+            round_trip_problems(plugin, schema, base)
+      end
+    else
+      []
+    end
+  end
+
+  defp round_trip_problems(plugin, schema, base) do
+    configurable = Enum.map(Alternera.Plugin.configurable_fields(plugin), & &1.key)
+
+    unknown =
+      refused_at(plugin, Map.put(base, "no-such-setting", 1), ["no-such-setting"], :unknown)
+
+    required =
+      for %{required: true} = field <- schema,
+          not Map.has_key?(field, :default),
+          field.key not in configurable,
+          Map.get(field, :role) != :targets,
+          problem <- refused_at(plugin, Map.delete(base, field.key), [field.key], :required),
+          do: problem
+
+    mistyped =
+      for field <- schema,
+          checks_type?(field),
+          problem <-
+            refused_at(plugin, Map.put(base, field.key, mistyped(field.type)), [field.key], nil),
+          do: problem
+
+    unknown ++ required ++ mistyped
+  end
+
+  defp checks_type?(%{api_definition: _}), do: false
+  defp checks_type?(%{role: :targets}), do: false
+
+  defp checks_type?(%{type: type}),
+    do: type in [:enum, :integer, :number, :boolean, :string, :map, :list, :direction]
+
+  defp refused_at(plugin, settings, path, rule) do
+    case Alternera.Plugin.Settings.cast(plugin, settings) do
+      {:ok, _cast} ->
+        ["#{inspect(settings)} casts, but #{Enum.join(path, ".")} should be refused"]
+
+      {:error, errors} ->
+        if Enum.any?(
+             errors,
+             &(Alternera.Plugin.SettingError.at?(&1, path) and (rule == nil or &1.rule == rule))
+           ),
+           do: [],
+           else: [
+             "#{inspect(settings)} is refused, but not at #{Enum.join(path, ".")}: #{inspect(errors)}"
+           ]
+    end
+  end
 
   @doc """
   Sets the tenant variables `Plugin.Secret.values/4` reads in the calling
@@ -445,7 +543,9 @@ defmodule Alternera.Plugin.Test do
                 [:role, :secrecy, :label_suffix, :item_label, :template_label] ++
                 [:label, :configurable, :configurable_on, :skips, :skips_head, :skips_body] ++
                 [:reveal] ++
-                [:json_schema, :api_definition]
+                [:json_schema, :api_definition, :fields] ++
+                [:default, :min_length, :max_length, :pattern, :trim, :max_bytes, :null] ++
+                [:min_items, :max_items, :allows, :kinds, :additional, :rules]
 
   @doc """
   Whether `settings` hold every required field a Configuration step may
@@ -674,6 +774,32 @@ defmodule Alternera.Plugin.Test do
   end
 
   defp type_problems(%{type: :list} = field), do: ["#{field[:key]}: a list says what its item is"]
-  defp type_problems(%{type: type}) when type in [:string, :boolean, :map], do: []
+
+  defp type_problems(%{type: :number} = field) do
+    case Map.get(field, :range) do
+      nil -> []
+      {min, max} when is_number(min) and is_number(max) and min <= max -> []
+      _other -> ["#{field[:key]}: a number's range is {min, max}"]
+    end
+  end
+
+  defp type_problems(%{type: :direction} = field) do
+    allows = Map.get(field, :allows, [:request, :response])
+
+    if is_list(allows) and allows != [] and
+         Enum.all?(allows, &(&1 in [:request, :response, :answer])),
+       do: [],
+       else: ["#{field[:key]}: allows lists :request, :response or :answer"]
+  end
+
+  defp type_problems(%{type: :map, fields: [_ | _] = fields} = field) do
+    keys = Enum.map(fields, & &1[:key])
+
+    if keys == Enum.uniq(keys),
+      do: Enum.flat_map(fields, &schema_field_problems/1),
+      else: ["#{field[:key]}: the object's fields repeat a key"]
+  end
+
+  defp type_problems(%{type: type}) when type in [:string, :boolean, :map, :json], do: []
   defp type_problems(field), do: ["#{field[:key]}: unknown type #{inspect(field[:type])}"]
 end

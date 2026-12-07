@@ -3,7 +3,7 @@ defmodule Alternera.Resource.UI do
   The contract of a resource package's own UI: components a package ships
   for its resources, which the proxy draws in its generated Resources page,
   in place of it, at a page of the package's own, or as a Workbench tab.
-  `docs/WRITING_RESOURCE_PLUGINS.md` ("Your own UI") is the guide; the
+  `docs/writing-resource-packages.md` ("Your own UI", in this repository) is the guide; the
   declarations are the `ui` section of `alternera_resource` and the
   `alternera_ui` section of the domain (`Alternera.Resource.Info.ui/1`).
 

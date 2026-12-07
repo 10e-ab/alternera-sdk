@@ -2,7 +2,7 @@ defmodule Alternera.Plugin.Provisional.Source do
   @moduledoc """
   Provisional: added for consuming queues from a pipeline trigger, and a
   change to it needs a changelog line but no new major
-  (`docs/USER_PLUGINS_DESIGN.md`).
+  (the repository's `CHANGELOG.md`).
 
   A message source: a queue a plugin can read messages from and settle
   them on, for a runner the proxy owns. The proxy opens the source, asks it

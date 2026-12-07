@@ -1,7 +1,7 @@
 defmodule Alternera.Plugin.Provisional.Hold do
   @moduledoc """
   Provisional: added for the Throttle and Circuit breaker steps, and a change
-  to it needs a changelog line but no new major (`docs/USER_PLUGINS_DESIGN.md`).
+  to it needs a changelog line but no new major (the repository's `CHANGELOG.md`).
 
   A step in Before that holds something for the rest of the exchange: a turn
   of a throttle, a pass of a circuit breaker, anything the plugin wants back

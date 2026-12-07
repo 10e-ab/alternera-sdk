@@ -36,6 +36,9 @@ defmodule BodyCaseTest do
   test "refuses a case it does not know, and says why" do
     assert Plugin.init(%{"direction" => "response", "case" => "title"}) ==
              {:error, ["case must be upper or lower"]}
+
+    assert Plugin.init(%{"direction" => "response", "cse" => "upper"}) ==
+             {:error, ["cse is not a setting"]}
   end
 
   test "the editor shows the chosen case" do
@@ -47,5 +50,16 @@ defmodule BodyCaseTest do
       )
 
     assert html =~ ~s(<option value="lower" selected)
+
+    html =
+      render_component(BodyCase.Editor,
+        id: "e",
+        prefix: "p",
+        settings: %{"direction" => "response", "case" => "title"},
+        setting_errors:
+          Alternera.Plugin.Settings.errors(Plugin, %{"direction" => "response", "case" => "title"})
+      )
+
+    assert html =~ "Case must be upper or lower"
   end
 end

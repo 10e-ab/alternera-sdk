@@ -1,7 +1,7 @@
 defmodule Alternera.Plugin.Provisional.Identity do
   @moduledoc """
   Provisional: added for Assert caller, and a change to it needs a changelog
-  line but no new major (`docs/USER_PLUGINS_DESIGN.md`).
+  line but no new major (the repository's `CHANGELOG.md`).
 
   The exchange's signed-in caller, as the application knows it, through
   `Alternera.Plugin.Host`:

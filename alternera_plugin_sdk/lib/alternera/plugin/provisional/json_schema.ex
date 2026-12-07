@@ -3,7 +3,7 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
   Provisional: added for Validate JSON and the proxy's `json_schema` test
   assertions, so that every JSON Schema check reads a schema the same way,
   reports a mismatch the same way and compiles a schema once. A change to it
-  needs a changelog line but no new major (`docs/USER_PLUGINS_DESIGN.md`).
+  needs a changelog line but no new major (the repository's `CHANGELOG.md`).
 
   `check/1` refuses a schema that cannot be built, with its reason.
   `validate/2` checks a decoded JSON value against a schema, compiling it
@@ -76,6 +76,10 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
   @max_path_name 64
 
   @cache "json_schema"
+  # The sub-schemas `validate_doc/3` checks pieces against, kept apart:
+  # one schema with more distinct pieces than a cache name holds flushes
+  # this name, never the schemas themselves (`Provisional.Cache`).
+  @piece_cache "json_schema_pieces"
 
   # Keywords whose value is data, not a schema: a `$schema` inside one is
   # left as written.
@@ -427,7 +431,7 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
           compiled
 
         :error ->
-          {:ok, compiled} = schema |> Map.merge(piece.extras) |> compiled()
+          {:ok, compiled} = schema |> Map.merge(piece.extras) |> compiled(@piece_cache)
           Process.put(@piece_memo, Map.put(memo, schema, compiled))
           compiled
       end
@@ -527,14 +531,14 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
   # The key is the schema as given, so two tenants with the same schema
   # share its build and a tenant's schema never reaches another's. A schema
   # that does not build is not kept; a failure of the cache itself raises.
-  defp compiled(schema) do
-    case Cache.get(@cache, schema) do
+  defp compiled(schema, cache \\ @cache) do
+    case Cache.get(cache, schema) do
       {:ok, compiled} ->
         {:ok, compiled}
 
       :miss ->
         with {:ok, compiled} <- build(schema) do
-          :ok = Cache.put(@cache, schema, compiled)
+          :ok = Cache.put(cache, schema, compiled)
           {:ok, compiled}
         end
     end

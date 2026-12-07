@@ -169,7 +169,7 @@ defmodule Alternera.Plugin.Targets do
                     "to write (a header name, any case); without it the whole set, to a variable."
               )
           },
-          Map.put(Location.schema_field("to", "Where the row writes."), :role, :target)
+          Location.schema_field("to", "Where the row writes.", role: :target)
         ]
       }
     }

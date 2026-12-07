@@ -1,7 +1,7 @@
 defmodule Alternera.Plugin.Provisional.Tools do
   @moduledoc """
   Provisional: added for the Camel step's written routes, and a change to it
-  needs a changelog line but no new major (`docs/USER_PLUGINS_DESIGN.md`). The
+  needs a changelog line but no new major (the repository's `CHANGELOG.md`). The
   namespace has nothing to do with the context's `:provisional?` key.
 
   Tools a plugin adds to the proxy's MCP server, for agents writing its steps:

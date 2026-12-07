@@ -28,8 +28,11 @@ defmodule Alternera.Plugin.Host do
 
       config :alternera_plugin_sdk, :host, MyApp.PluginHost
 
-  Without one the SDK uses `Alternera.Plugin.Test.Host`, the stand-in a
-  plugin's own tests run on.
+  The SDK configures none of its own. Without one, under `mix test` (a
+  plugin package's own suite, with no setup) the SDK uses
+  `Alternera.Plugin.Test.Host`, the in-memory stand-in a plugin's tests run
+  on; anywhere else the first call that needs the host raises, so a build
+  that forgets the setting does not run on in-memory stores.
   """
 
   alias Alternera.Plugin.Body
@@ -332,5 +335,22 @@ defmodule Alternera.Plugin.Host do
   end
 
   @doc false
-  def impl, do: Application.fetch_env!(:alternera_plugin_sdk, :host)
+  def impl, do: resolve(Application.fetch_env(:alternera_plugin_sdk, :host), mix_test?())
+
+  @doc false
+  # The configured host, else the test host under `mix test`, else an error.
+  def resolve({:ok, host}, _mix_test?), do: host
+  def resolve(:error, true), do: Alternera.Plugin.Test.Host
+
+  def resolve(:error, false) do
+    raise "no plugin host is configured: the application around the plugin SDK names " <>
+            "its Alternera.Plugin.Host with `config :alternera_plugin_sdk, :host, MyApp.PluginHost` " <>
+            "(only `mix test` falls back to Alternera.Plugin.Test.Host)"
+  end
+
+  # Mix is not in a release; under `mix test` it runs in the :test env.
+  defp mix_test? do
+    Code.ensure_loaded?(Mix) and function_exported?(Mix, :env, 0) and
+      apply(Mix, :env, []) == :test
+  end
 end

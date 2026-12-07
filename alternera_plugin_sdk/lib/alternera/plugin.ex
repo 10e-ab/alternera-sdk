@@ -100,7 +100,7 @@ defmodule Alternera.Plugin do
       `refuses:`, `previews:`, `streams:` and the trait options
       `any_phase:`, `body_required:`, `runs_bodiless:`, `stoppable:`,
       `run_in_task:`, `body_handles:`, `own_body_handle:`, `exchange:`, `writes_url:`,
-      `tenant_vars:` and `checks_head:` today, each `false` by default;
+      `tenant_vars:`, `checks_head:` and `json_doc:` today, each `false` by default;
       `previews:` is `:skip` for a holding plugin and `:enter` for any
       other);
       what the signature derives (the phase, `neutral?`, `follows?`) gets
@@ -634,7 +634,14 @@ defmodule Alternera.Plugin do
           optional(:body_declared?) => boolean(),
           optional(:environment_id) => String.t() | nil,
           optional(:store_tenant) => String.t() | nil,
-          optional(:store_private?) => boolean()
+          optional(:store_private?) => boolean(),
+          optional(:owner) => pid(),
+          optional(:per_call?) => boolean(),
+          optional(:inputs) => Alternera.Plugin.Inputs.t(),
+          optional(:reveal_keys) => [String.t()],
+          optional(:call_pipeline) => %{run: function(), state: term()},
+          optional(:test_run?) => boolean(),
+          optional(:recorded_refusal) => map() | nil
         }
 
   @typedoc "Handling instructions for the forwarder. The last step to set a key wins."
@@ -645,6 +652,21 @@ defmodule Alternera.Plugin do
           optional(:spool_threshold_bytes) => pos_integer(),
           optional(:large_body_recording) => :spill_to_file | :truncate,
           optional(:plugin_settings) => %{String.t() => %{String.t() => term()}}
+        }
+
+  @typedoc """
+  The `extra` of a `{:ok, writes, summary, extra}` result (`c:call/3`),
+  each key optional: `outputs` the step's named outputs, `directives` for
+  the rest of the exchange (request head only), `calls` the last
+  `Provisional.Calls` handle, `record` what a played preview saves, and
+  `carry` what a `checks_head:` step's head run hands its body run.
+  """
+  @type call_extra :: %{
+          optional(:outputs) => outputs(),
+          optional(:directives) => map(),
+          optional(:calls) => Alternera.Plugin.Provisional.Calls.handle(),
+          optional(:record) => map(),
+          optional(:carry) => term()
         }
 
   @typedoc "Locations a step writes (see \"The exchange\")."
@@ -754,6 +776,12 @@ defmodule Alternera.Plugin do
       one key (`t:schema_variants/0`), or objects all of one shape
       (`%{fields: [schema_field]}`).
     * `role` — what the value means to the exchange (`Plugin.Signature`).
+    * `fields` — on a `:map`, the fields of an object of known keys; the
+      signature walks their roles as it walks a list's items.
+    * `secrecy`, `label_suffix`, `item_label`, `template_label` — how a
+      `:template` field's text is resolved and labelled
+      (`Plugin.Signature`): `secrecy` `:secret` (the default), `:plain` or
+      `:upstream`; `item_label` names a list's rows (`"Set value"`).
     * `label` — the name the proxy's UI shows for the field where it
       names it apart from the plugin's own editor (a Configuration step's
       Plugin settings, the "Set by Configuration steps" list), in place of
@@ -819,10 +847,33 @@ defmodule Alternera.Plugin do
       no release matches is left out, as is one that cannot be read
       (logged); a named one fails the step's preparation. Where no tenant
       is at hand `init/1` sees the list as stored.
+
+  The keys `Alternera.Plugin.Settings.cast/3` checks for a `settings:
+  :cast` plugin (the others ignore them, or read them as any plugin does):
+
+    * `type` also `:number` (an integer or a float, within `range`),
+      `:json` (any JSON value) and `:direction` (the step's direction,
+      one of `allows`, `[:request, :response]` by default).
+    * `default` — the value `cast` fills in when the key is absent.
+    * `min_length`, `max_length` — a `:string`'s bounds, in bytes.
+    * `pattern` — a regular expression's source a `:string` matches
+      (compiled once, not per cast).
+    * `trim` — `true`: a `:string` is trimmed before its checks.
+    * `max_bytes` — a `:json` value's bound, encoded.
+    * `null` — `false`: a `:json` field refuses an explicit null.
+    * `min_items`, `max_items` — a `:list`'s bounds.
+    * `kinds` — the location kinds (`in`) a location field takes.
+    * `fields` with `additional: true` — a `:map` that also takes keys
+      it does not list.
+    * `rules` — on a `:map` with `fields`, or on a list's `item` (`%{fields:
+      ..., rules: ...}`) or variant: the rules over that object or each
+      row (`Alternera.Plugin.Settings`, "Rules"). The top level's are
+      `settings_rules/0`.
   """
   @type schema_field :: %{
           required(:key) => String.t(),
-          required(:type) => :enum | :integer | :string | :boolean | :map | :list,
+          required(:type) =>
+            :enum | :integer | :number | :string | :boolean | :map | :list | :json | :direction,
           required(:required) => boolean(),
           required(:description) => String.t(),
           optional(:values) => [String.t()],
@@ -838,7 +889,25 @@ defmodule Alternera.Plugin do
           optional(:skips_body) => [String.t()],
           optional(:reveal) => boolean(),
           optional(:json_schema) => :one | :by_key,
-          optional(:api_definition) => true | :document | :documents
+          optional(:api_definition) => true | :document | :documents,
+          optional(:fields) => [schema_field()],
+          optional(:secrecy) => :secret | :plain | :upstream,
+          optional(:label_suffix) => String.t(),
+          optional(:item_label) => String.t(),
+          optional(:template_label) => String.t(),
+          optional(:default) => term(),
+          optional(:min_length) => non_neg_integer(),
+          optional(:max_length) => non_neg_integer(),
+          optional(:pattern) => String.t(),
+          optional(:trim) => boolean(),
+          optional(:max_bytes) => pos_integer(),
+          optional(:null) => boolean(),
+          optional(:min_items) => non_neg_integer(),
+          optional(:max_items) => non_neg_integer(),
+          optional(:allows) => [:request | :response | :answer],
+          optional(:kinds) => [atom() | String.t()],
+          optional(:additional) => boolean(),
+          optional(:rules) => [Alternera.Plugin.Settings.rule()]
         }
 
   @typedoc """
@@ -894,8 +963,18 @@ defmodule Alternera.Plugin do
   @callback migration_guides() :: String.t() | nil
   @callback init(settings()) :: {:ok, opts()} | {:error, [String.t()]}
   @callback load(settings()) :: {:ok, opts(), skipped :: [String.t()]} | {:error, [String.t()]}
-  # The step editor for the plugin's settings (`t:editor/0`).
+  # The step editor for the plugin's settings (`t:editor/0`). A
+  # `settings: :cast` plugin that does not define it gets
+  # `Alternera.Plugin.Editor.Default` (`Alternera.Plugin.Settings.drawable?/1`).
   @callback editor() :: editor()
+  # The rules over the settings' top level that one field's checks cannot
+  # say (`Alternera.Plugin.Settings`, "Rules"). `settings: :cast` only.
+  @callback settings_rules() :: [Alternera.Plugin.Settings.rule()]
+  # A `settings: :cast` plugin's opts from its cast settings: what its
+  # `init/1` would do after the schema's checks. `{:error, errors}` takes
+  # messages or `Alternera.Plugin.SettingError`s.
+  @callback settings_opts(Alternera.Plugin.Settings.t()) ::
+              {:ok, opts()} | {:error, [String.t() | Alternera.Plugin.SettingError.t()]}
   @callback describe(settings()) :: String.t()
   @callback settings_schema() :: [schema_field()]
   @callback calls(opts()) :: [String.t()]
@@ -903,7 +982,17 @@ defmodule Alternera.Plugin do
   @callback side_effect?() :: boolean()
   @callback replay_recorded(opts(), exchange :: map()) ::
               {:ok, [{map(), term()}], map(), map()} | {:error, String.t()}
+  @doc """
+  The step's templates and their secrecy. Not for a plugin to define:
+  `use Alternera.Plugin` derives it from the signature
+  (`Plugin.CallAdapter`), and a plugin that defines it does not compile.
+  It is a callback so that a host can call it on any plugin.
+  """
   @callback templates(settings()) :: [{String.t(), :plain | :secret}]
+  @doc """
+  The step's templates that read the exchange, labelled. Derived like
+  `c:templates/1`: a plugin does not define it.
+  """
   @callback exchange_templates(settings()) :: [{label :: String.t(), text :: String.t()}]
   @callback outputs() :: [output()]
   @callback raises(settings()) :: raises()
@@ -952,8 +1041,9 @@ defmodule Alternera.Plugin do
   @callback call(Alternera.Plugin.Inputs.t(), opts(), context()) ::
               {:ok, writes()}
               | {:ok, writes(), map()}
-              | {:ok, writes(), map(),
-                 %{optional(:outputs) => outputs(), optional(:directives) => map()}}
+              | {:ok, writes(), map(), call_extra()}
+              | {:ok, Alternera.Plugin.Inputs.t()}
+              | {:ok, Alternera.Plugin.Inputs.t(), map()}
               | {:respond, answer(), writes()}
               | {:respond, answer(), writes(), map()}
               | {:hold, term()}
@@ -1011,7 +1101,9 @@ defmodule Alternera.Plugin do
                       memory_factor: 1,
                       save_warnings: 2,
                       variable_readers: 1,
-                      variables_changed: 1
+                      variables_changed: 1,
+                      settings_rules: 0,
+                      settings_opts: 1
 
   require Logger
 
@@ -1049,6 +1141,13 @@ defmodule Alternera.Plugin do
     end
 
     traits = traits!(opts)
+    settings = Keyword.get(opts, :settings)
+
+    unless settings in [nil, :cast] do
+      raise ArgumentError,
+            "use Alternera.Plugin: settings: is :cast (init/1 and load/1 from the schema), " <>
+              "not #{Macro.to_string(settings)}"
+    end
 
     # Each file is read once, here, and embedded: a plugin from another Mix
     # project carries its texts in its module, with no file at run time.
@@ -1080,6 +1179,8 @@ defmodule Alternera.Plugin do
       @alternera_plugin_previews unquote(previews)
       @alternera_plugin_streams unquote(streams)
       @alternera_plugin_traits unquote(Macro.escape(traits))
+      @alternera_plugin_settings unquote(settings)
+      unquote(if settings == :cast, do: quote(do: @after_compile(Alternera.Plugin)))
 
       @impl Alternera.Plugin
       def __plugin__ do
@@ -1119,6 +1220,7 @@ defmodule Alternera.Plugin do
              :previews,
              :streams,
              :sdk,
+             :settings,
              :docs,
              :guide,
              :recipes,
@@ -1231,37 +1333,45 @@ defmodule Alternera.Plugin do
 
   @doc """
   `module`'s `c:save_warnings/2` for a step's settings, or `[]` when it has
-  none. A plugin that raises is logged and gives none.
+  none. A plugin that raises, throws or exits is logged and gives none.
   """
   @spec save_warnings(module(), settings(), %{tenant_id: term()}) :: [String.t()]
   def save_warnings(module, settings, context) do
     if function_exported?(module, :save_warnings, 2),
       do: module.save_warnings(settings, context),
       else: []
-  rescue
-    error ->
-      Logger.error("#{inspect(module)}.save_warnings/2 raised: #{Exception.message(error)}")
+  catch
+    kind, reason ->
+      Logger.error(
+        "#{inspect(module)}.save_warnings/2 failed: " <>
+          Exception.format(kind, reason, __STACKTRACE__)
+      )
+
       []
   end
 
   @doc """
   `module`'s `c:variable_readers/1` for the tenant, `[]` when it has none.
-  A plugin that raises is logged and gives none.
+  A plugin that raises, throws or exits is logged and gives none.
   """
   @spec variable_readers(module(), String.t()) :: [%{label: String.t(), variables: [String.t()]}]
   def variable_readers(module, tenant_id) do
     if Code.ensure_loaded?(module) and function_exported?(module, :variable_readers, 1),
       do: module.variable_readers(tenant_id),
       else: []
-  rescue
-    error ->
-      Logger.error("#{inspect(module)}.variable_readers/1 raised: #{Exception.message(error)}")
+  catch
+    kind, reason ->
+      Logger.error(
+        "#{inspect(module)}.variable_readers/1 failed: " <>
+          Exception.format(kind, reason, __STACKTRACE__)
+      )
+
       []
   end
 
   @doc """
   Tells `module` the tenant's variables changed (`c:variables_changed/1`),
-  when it wants to know. A plugin that raises is logged.
+  when it wants to know. A plugin that raises, throws or exits is logged.
   """
   @spec variables_changed(module(), String.t()) :: :ok
   def variables_changed(module, tenant_id) do
@@ -1269,9 +1379,13 @@ defmodule Alternera.Plugin do
       do: module.variables_changed(tenant_id)
 
     :ok
-  rescue
-    error ->
-      Logger.error("#{inspect(module)}.variables_changed/1 raised: #{Exception.message(error)}")
+  catch
+    kind, reason ->
+      Logger.error(
+        "#{inspect(module)}.variables_changed/1 failed: " <>
+          Exception.format(kind, reason, __STACKTRACE__)
+      )
+
       :ok
   end
 
@@ -1445,6 +1559,25 @@ defmodule Alternera.Plugin do
     {:__block__, [], call_definitions ++ definitions}
   end
 
+  # `refuses:` is read at run time with `is_map_key/2` and `Map.fetch!/2`,
+  # so anything but a map of type strings to HTTP statuses stops the build.
+  defp refuses!(env, refuses) do
+    valid? =
+      is_map(refuses) and
+        Enum.all?(refuses, fn {type, status} ->
+          is_binary(type) and is_integer(status) and status in 100..599
+        end)
+
+    unless valid? do
+      raise CompileError,
+        file: env.file,
+        description:
+          "#{inspect(env.module)}: use Alternera.Plugin, refuses: must be a map of " <>
+            "refusal type (a string) to HTTP status (100..599), such as " <>
+            "%{\"throttled\" => 429}, not #{inspect(refuses)}"
+    end
+  end
+
   # Every plugin is written as `call/3` (`Plugin.CallAdapter`): what it may
   # not define itself, and the definitions the adapter brings. `leave/3`
   # makes it a holding plugin; `refuses:` gives it `on_refusal`.
@@ -1458,14 +1591,20 @@ defmodule Alternera.Plugin do
     end
 
     holds? = Module.defines?(env.module, {:leave, 3}, :def)
+    refuses = Module.get_attribute(env.module, :alternera_plugin_refuses)
+    refuses!(env, refuses)
+    cast? = Module.get_attribute(env.module, :alternera_plugin_settings) == :cast
+    cast!(env, cast?)
 
-    meta = %{
-      holds?: holds?,
-      refuses: Module.get_attribute(env.module, :alternera_plugin_refuses),
-      previews: previews(Module.get_attribute(env.module, :alternera_plugin_previews), holds?),
-      streams?: Module.get_attribute(env.module, :alternera_plugin_streams) == true,
-      traits: Module.get_attribute(env.module, :alternera_plugin_traits) || %{}
-    }
+    meta =
+      %{
+        holds?: holds?,
+        refuses: refuses,
+        previews: previews(Module.get_attribute(env.module, :alternera_plugin_previews), holds?),
+        streams?: Module.get_attribute(env.module, :alternera_plugin_streams) == true,
+        traits: Module.get_attribute(env.module, :alternera_plugin_traits) || %{}
+      }
+      |> then(&if(cast?, do: Map.put(&1, :settings, :cast), else: &1))
 
     generated = CallAdapter.generated(meta)
 
@@ -1480,7 +1619,100 @@ defmodule Alternera.Plugin do
     end
 
     directional? = Module.get_attribute(env.module, :alternera_plugin_directional) == true
-    {[CallAdapter.definitions(meta, directional?)], generated}
+    {[CallAdapter.definitions(meta, directional?) | default_editor(env, cast?)], generated}
+  end
+
+  # `settings: :cast` makes `init/1` and `load/1` from the schema and the
+  # plugin's `settings_opts/1`: a plugin that writes `init/1` itself, or no
+  # `settings_opts/1`, stops the build.
+  defp cast!(env, false) do
+    if Module.defines?(env.module, {:settings_opts, 1}) do
+      IO.warn(
+        "#{inspect(env.module)} defines settings_opts/1 but not use Alternera.Plugin, " <>
+          "settings: :cast: nothing calls it",
+        Macro.Env.stacktrace(env)
+      )
+    end
+  end
+
+  defp cast!(env, true) do
+    problem =
+      cond do
+        Module.defines?(env.module, {:init, 1}) ->
+          "may not define init/1: settings: :cast makes it from settings_schema/0, " <>
+            "settings_rules/0 and settings_opts/1 (Alternera.Plugin.Settings)"
+
+        Module.defines?(env.module, {:load, 1}) ->
+          "may not define load/1: settings: :cast makes it (Alternera.Plugin.Settings, \"Lenient loading\")"
+
+        not Module.defines?(env.module, {:settings_opts, 1}, :def) ->
+          "uses settings: :cast but defines no settings_opts/1: the opts from the cast " <>
+            "settings (Alternera.Plugin.Settings)"
+
+        true ->
+          nil
+      end
+
+    if problem,
+      do: raise(CompileError, file: env.file, description: "#{inspect(env.module)} #{problem}")
+  end
+
+  # The SDK names the default editor without depending on
+  # `alternera_plugin_editor`: the plugin's own dependency on it, or the
+  # host's, provides the module. `__after_compile__/2` checks it can draw
+  # the schema.
+  defp default_editor(env, true) do
+    if Module.defines?(env.module, {:editor, 0}) do
+      []
+    else
+      [
+        quote do
+          @impl Alternera.Plugin
+          def editor, do: Alternera.Plugin.Editor.Default
+          @doc false
+          def __default_editor__?, do: true
+        end
+      ]
+    end
+  end
+
+  defp default_editor(_env, false), do: []
+
+  @doc false
+  def __after_compile__(env, _bytecode) do
+    module = env.module
+
+    if function_exported?(module, :__default_editor__?, 0) and
+         not Alternera.Plugin.Settings.drawable?(module.settings_schema()) do
+      undrawable =
+        for field <- module.settings_schema(),
+            not Alternera.Plugin.Settings.drawable?([field]),
+            do: field.key
+
+      raise CompileError,
+        file: env.file,
+        description:
+          "#{inspect(module)} defines no editor/0, and the default editor cannot draw " <>
+            "#{Enum.join(undrawable, ", ")} (Alternera.Plugin.Settings.drawable?/1): define editor/0"
+    end
+
+    case Alternera.Plugin.Settings.schema_problems(
+           module.settings_schema(),
+           settings_rules(module),
+           directional: Map.get(module.__plugin__(), :directional, false) == true
+         ) do
+      [] ->
+        :ok
+
+      problems ->
+        raise CompileError,
+          file: env.file,
+          description: "#{inspect(module)}: settings_schema/0: " <> Enum.join(problems, "; ")
+    end
+  end
+
+  defp settings_rules(module) do
+    if function_exported?(module, :settings_rules, 0), do: module.settings_rules(), else: []
   end
 
   # A step that holds skips a preview unless it says otherwise; any other

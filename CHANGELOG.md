@@ -1,0 +1,179 @@
+# Changelog
+
+Every change to a contract in this repository gets a line here, by package.
+A change to a `Provisional` module needs a line but no new major (see "What
+is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
+
+## Unreleased
+
+### Schema-driven settings (alternera_plugin_sdk, alternera_plugin_editor: minor)
+
+Added, in `alternera_plugin_sdk`:
+
+- `use Alternera.Plugin, settings: :cast`: `use` generates `init/1` and
+  `load/1` from `settings_schema/0`, the new optional `settings_rules/0`
+  and the plugin's `settings_opts/1` (required with the option). A plugin
+  with the option that writes `init/1` or `load/1`, or no
+  `settings_opts/1`, does not compile; nor does one whose rules name a
+  key its object does not list, whose `pattern` does not compile, or
+  whose `default` its own field refuses. `__call__()` holds
+  `settings: :cast`.
+- `Alternera.Plugin.Settings`: `cast/3`, `cast_schema/3` (a schema with no
+  plugin, for a host's container), `init/2`, `load/2` (lenient),
+  `errors/2`, `message/2`, `cast?/1`, `drawable?/1`, `schema_problems/3`
+  (`directional:` option);
+  `rows/2`; the struct `%Settings{values, direction, side, locations,
+  targets, raw, skipped, kept_rows}`.
+- Lenient `load/1` keeps stored row indexes: it never edits the stored
+  settings, but re-casts them with the bad parts left out (`cast/3`'s
+  `:skip`). A list in `values` holds only the kept rows, so a plugin that
+  names a row by index (a template path such as `["properties", i,
+  "value"]`, a `SettingError` key) reads it from `Settings.rows(cast,
+  path)` (`[{row, stored_index}]`), never `Enum.with_index/1` over
+  `values`. `locations` keys, error keys and `raw` are as stored.
+- `Alternera.Plugin.SettingError`: `%SettingError{key, role, rule,
+  message}`, `new/3`, `row/2`, `at?/2`.
+- Schema keys: types `:number`, `:json`, `:direction`; `default`,
+  `min_length`, `max_length`, `pattern`, `trim`, `max_bytes`, `null`,
+  `min_items`, `max_items`, `allows`, `kinds`, `additional`, `rules`.
+  `Alternera.Plugin.Test.schema_field_problems/1` accepts them.
+- A `settings: :cast` plugin without `editor/0` gets
+  `Alternera.Plugin.Editor.Default` (named, not depended on: the plugin
+  depends on `alternera_plugin_editor`).
+- The contract kit's seventeenth test, "casts its settings from its
+  schema", and `Alternera.Plugin.Test.cast_problems/2` behind it; it
+  passes for a plugin without the option.
+- `CallAdapter.load/2` loads a refusing `settings: :cast` plugin through
+  `Settings.load/2` after its `on_refusal` check.
+
+Added, in `alternera_plugin_editor`:
+
+- `use Alternera.Plugin.Editor`: `use Phoenix.LiveComponent`, the
+  imports, an overridable `update/2`, a read-only guard and
+  unknown-event catch-all around the editor's `handle_event/3`, and
+  `put_settings/2` and `update_props/2`, imported from the new
+  `Alternera.Plugin.Editor.Base` by the `use` only. `Alternera.Plugin.Editor`
+  itself gains no public function, so an editor with a bare
+  `import Alternera.Plugin.Editor` and a `put_settings/2` of its own
+  compiles as before.
+- Props `setting_errors` (`[SettingError.t()]`) and `plugin_module`.
+- `RowErrors.split_keyed/6`, `RowErrors.at/2`, `RowErrors.field_text/1`,
+  `LocationPicker.error_for/4`; `TargetList.list/1` takes
+  `setting_errors`. Each falls back to the words in `errors` without
+  keyed errors.
+- `Alternera.Plugin.Editor.Default`, the editor drawn from the schema,
+  with `field/1`, `changed/4`, `handle_field_event/3` and `label/1`.
+
+**Migrating a plugin** (optional; nothing changes without the option):
+
+1. Add `settings: :cast` to `use Alternera.Plugin`.
+2. Move what `init/1` checks into the schema: types, `values`, `range`,
+   `default`, bounds, `pattern`; a `"direction"` the plugin accepts
+   beyond `request`/`response` as a `type: :direction, allows: [...]`
+   field; exclusive or paired keys as rules (`settings_rules/0` for the
+   top level, `rules:` beside a list item's or a map's `fields`).
+3. Rename `init/1` to `settings_opts/1`. Walk any list whose rows you
+   name by index with `Settings.rows(cast, ["list"])` (nested:
+   `["outer", i, "inner"]` with the stored `i`). It gets `%Settings{}` (values
+   with defaults, the direction, parsed locations and To rows) and keeps
+   only the checks no schema says, returning `SettingError`s keyed at
+   their field (`SettingError.new(["values", 2, "to"], "…")`) or plain
+   strings. Delete a hand-written `load/1`.
+4. Update the tests that assert `init/1`'s words: the SDK's are uniform,
+   `"<field> must be …"`, `"<field> is required"`, `"<field> is not a
+   setting"`, behind `"<item_label or list key> N: "` inside a list.
+5. Leave `editor/0` out for the default editor, or move the editor to
+   `use Alternera.Plugin.Editor` and read `setting_errors`. The host must
+   pass `setting_errors` and `plugin_module` for keyed errors and the
+   default editor (until it does, `Default` keys the errors itself).
+
+`example_plugin` is migrated, and `docs/writing-plugins.md` shows the new
+form ("Settings from the schema", "The step editor").
+
+### alternera_plugin_sdk
+
+Fixed:
+
+- The container form around an outbound call (`CallAdapter.enter_all/2`,
+  `leave_all/3`) contains a plugin's fault: a `call/3` that raises, throws
+  or exits fails the call `crashed` (500) after the plugins entered before
+  it have left with `:not_sent`; a `leave/3` that fails is logged and the
+  remaining ones still leave. `leave/3` gets `context.inputs` (an empty
+  exchange) there too, as the contract says.
+- `use Alternera.Plugin, refuses:` that is not a map of type strings to
+  HTTP statuses (100..599) stops the build, instead of crashing at run time.
+- `Signature.derive/3` logs a warning, naming the key but never the value,
+  for settings that are not a map, settings with atom keys and a location
+  that does not parse; To rows that do not parse log one too. Valid
+  settings derive as before.
+- `Location.read/2` reads a body location built without `path:` as the
+  whole body.
+- The SDK no longer configures `Alternera.Plugin.Test.Host` as its host.
+  Without `config :alternera_plugin_sdk, :host`, `Host.impl/0` falls back to
+  the test host only under `mix test`, and raises anywhere else.
+- `Plugin.save_warnings/3`, `variable_readers/2`, `variables_changed/2` and
+  `CallAdapter.stream_abort/2` contain a throw or exit as they contained a
+  raise.
+- `Secret.reveal/3` and `reference?/1` take the variable names the proxy
+  defines (`[A-Z0-9_]+`) and no others, as the rest of the SDK reads them.
+- `Provisional.JsonSchema.validate_doc/3` keeps the sub-schemas it checks
+  pieces against under a cache name of their own, so a schema with many of
+  them no longer flushes every tenant's compiled schemas.
+
+Added:
+
+- `Provisional.Store` and `Provisional.Files` take the step's context in
+  place of the tenant (the preferred form): `Store` reads its
+  `store_tenant` (else `tenant_id`) and defaults a write's `dry_run?` from
+  the context unless `store_private?`. The tenant-string form is unchanged.
+- `Location.schema_field/3` takes `role:` and `required:` options;
+  `Location.own_body_at/2` and `Location.variable/2` build a step's own body
+  and a variable location.
+- `Signature.derive/3` walks a `:map` field's `fields:`.
+- `Alternera.Plugin.Test.mistyped_settings/1`; the contract kit's garbage
+  sample is built from the plugin's own schema, and a plugin must refuse it
+  with messages or accept it, never raise.
+
+Documented:
+
+- `c:Alternera.Plugin.call/3`'s typespec names the `{:ok, inputs}` results
+  and the `calls`, `record` and `carry` extras (`t:call_extra/0`);
+  `t:context/0` names `owner`, `per_call?`, `inputs`, `reveal_keys`,
+  `call_pipeline`, `test_run?` and `recorded_refusal`; `t:schema_field/0`
+  names `fields`, `secrecy`, `label_suffix`, `item_label` and
+  `template_label`.
+- `templates/1` and `exchange_templates/1` are derived by `use`, never
+  defined by a plugin.
+- `Provisional.Calls.finish/2` is the adapter's: a plugin returns its handle
+  as `calls` in its result's extra.
+- Moduledocs cite this changelog instead of a design document that is not in
+  this repository.
+
+### alternera_resource_sdk
+
+- The contract kit fails a package migration that creates a function
+  outside the package's own schema (an unqualified
+  `CREATE OR REPLACE FUNCTION ash_*` would replace the host's), and one whose
+  module, under the shared `Alternera.Resource.Repo.Migrations`, does not
+  start with the package id. Packages must delete Ash's function statements
+  from the extensions migration `ash.codegen` writes and start migration
+  names with the package id (docs/writing-resource-packages.md,
+  "Migrations").
+- `Alternera.Resource.Test.start_database!/2` installs Ash's functions in
+  the test database itself, as the host does in its own.
+
+### alternera_ui_kit
+
+- The docs no longer promise a `chart/1`, which the kit does not have.
+
+### alternera_resource_ui
+
+- The moduledoc points to `docs/writing-resource-packages.md`.
+
+### Guides
+
+- `docs/writing-plugins.md`: four optional files (with `migration_guides:`),
+  the twelve trait options, `sdk:` (defaults, but a plugin outside the proxy
+  must name it), `directional:`, `editor/0` as required, `call/3`'s extras,
+  and the new `Location` helpers.
+- `docs/design/schema-driven-settings.md`: a proposal, not built.

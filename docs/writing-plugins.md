@@ -18,7 +18,8 @@ you choose.
 defp deps do
   [
     {:alternera_plugin_sdk, "~> 0.9.0"},
-    # Only with an editor of your own:
+    # For the step editor (`editor/0`), unless the plugin names one of the
+    # proxy's built-in editors:
     {:alternera_plugin_editor, "~> 0.9.0"}
   ]
 end
@@ -34,26 +35,22 @@ defmodule MyPlugin do
     sdk: 1,
     id: "my_plugin",
     name: "My plugin",
-    description: "Copies one place of the exchange to another."
+    description: "Copies one place of the exchange to another.",
+    settings: :cast
 
-  alias Alternera.Plugin.{Inputs, Location}
+  alias Alternera.Plugin.{Inputs, Location, Settings}
 
   @impl true
   def settings_schema,
     do: [
-      Map.put(Location.schema_field("from", "The place to read."), :role, :location),
-      Map.put(Location.schema_field("to", "The place to write."), :role, :target)
+      Location.schema_field("source", "The place to read.", role: :location),
+      Location.schema_field("target", "The place to write.", role: :target)
     ]
 
+  # Only settings that passed the schema get here: both places parse.
   @impl true
-  def init(%{"from" => from, "to" => to}) do
-    case {Location.parse(from), Location.parse(to)} do
-      {{:ok, from}, {:ok, to}} -> {:ok, %{from: from, to: to}}
-      {from, to} -> {:error, for({:error, message} <- [from, to], do: message)}
-    end
-  end
-
-  def init(_settings), do: {:error, ["from and to are required"]}
+  def settings_opts(%Settings{locations: locations}),
+    do: {:ok, %{from: locations[["source"]], to: locations[["target"]]}}
 
   @impl true
   def call(inputs, opts, _context) do
@@ -65,17 +62,97 @@ defmodule MyPlugin do
   end
 
   @impl true
-  def editor, do: MyPlugin.Editor
-
-  @impl true
   def describe(_settings), do: "my plugin"
 end
 ```
 
-`sdk:` is required. It is the major version of the contract the plugin was
-written against, and the proxy refuses to boot on another one.
-`Alternera.Plugin` documents the callbacks, and
-`Alternera.Plugin.Editor` the step editor. An editor is a LiveComponent.
+`sdk:` is the major version of the contract the plugin was written against.
+The `use` option defaults to the major of the SDK the plugin compiles with,
+which is right only for the proxy's own plugins: the proxy refuses to boot
+with a plugin from another Mix project that does not name it, or that names
+another major. Always write it.
+
+`directional: true` says the step's settings take a `"direction"`
+(`"request"` or `"response"`): the step does not store one, because the
+section it sits in gives it, and the proxy puts it into the settings before
+`init/1` sees them.
+
+### Settings from the schema
+
+`settings: :cast` makes `settings_schema/0` the one declaration of what
+the settings may hold. `use` writes `init/1` and `load/1`: they check the
+settings against the schema (`Alternera.Plugin.Settings.cast/3`), then
+hand what passed to the plugin's `settings_opts/1`, which turns it into
+the step's opts. A plugin that also writes `init/1` or `load/1`, or no
+`settings_opts/1`, does not compile.
+
+The check refuses a key the schema does not list, a value of the wrong
+type, an enum value it does not list, a number outside `range`, a
+location that does not parse or that the step's direction cannot read or
+write, a To row that does not parse, a missing required field (unless a
+Configuration step may fill it), and a broken rule. It fills in each
+`default`. Each error is an `Alternera.Plugin.SettingError` with its path
+in the settings, so the step editor shows it at its field; `init/1`
+answers them as words (`"case must be upper or lower"`, `"Set value 2:
+to: …"`). The schema keys it reads (`default`, `min_length`,
+`max_length`, `pattern`, `trim`, `min_items`, `max_items`, `kinds`,
+`allows`, `max_bytes`, `null`, `additional`, `rules`) are listed under
+`t:Alternera.Plugin.schema_field/0`.
+
+What one field cannot say goes in rules, `settings_rules/0` for the top
+level and `rules:` beside a `:map`'s or a list item's `fields`:
+
+```elixir
+@impl true
+def settings_rules,
+  do: [{:together, ["calls", "per_ms"]}, {:at_least_one, [["calls", "per_ms"], "max_concurrent"]}]
+```
+
+`settings_opts/1` keeps the checks no schema says (a JSON Schema
+compiles, two rows do not name one place), returning
+`{:error, [SettingError.new(["values", 2, "to"], "…")]}` so the error lands
+at its field; plain strings land in the step's error box.
+
+`load/1` is lenient with stored settings: it drops a key the schema no
+longer lists, an optional value that no longer passes and a list row with
+anything wrong in it, and names each in what it skipped; a wrong
+direction, a missing required top-level field, a broken top-level rule or an error from
+`settings_opts/1` still refuses the step. It never edits the stored
+settings, so a kept row keeps its stored index: a list in `values` holds
+only the kept rows, and a plugin that names a row by its index (a
+template's path, an error's key) walks the list with
+`Settings.rows(cast, ["properties"])`, which gives each row with its
+stored index, never `Enum.with_index/1`:
+
+```elixir
+for {row, index} <- Settings.rows(cast, ["properties"]),
+    do: {row["name"], ["properties", index, "value"]}
+```
+
+### The step editor
+
+`editor/0` returns the step editor, a LiveComponent of the plugin's own
+(`Alternera.Plugin.Editor` documents it, and needs
+`alternera_plugin_editor`), or `{:builtin, id}` for one of the editors the
+proxy holds. A `settings: :cast` plugin that leaves it out gets
+`Alternera.Plugin.Editor.Default`, which draws the schema: enums,
+booleans, numbers, text, a location keyed `source` or `target`, a To list
+and objects of those. The build stops when the schema holds a field it
+cannot draw (a `:json`, a `:list` of rows, a JSON Schema); write an editor
+then. The SDK only names the module: the plugin depends on
+`alternera_plugin_editor` for it, as for any editor of its own.
+
+An editor of its own starts with `use Alternera.Plugin.Editor`, which
+brings `update/2`, the read-only guard and `put_settings/2` (from
+`Alternera.Plugin.Editor.Base`; a bare `import Alternera.Plugin.Editor`
+does not bring it), and finds a
+field's error by key in the `setting_errors` prop (`RowErrors.at/2`), with
+the words in `errors` as the fallback. It may draw most fields with
+`Alternera.Plugin.Editor.Default.field/1` and only one its own way.
+
+Without `settings: :cast` a plugin writes `init/1` itself, as before, and
+`editor/0` is required. `Alternera.Plugin` documents every callback; those
+it lists in `@optional_callbacks` may be left out.
 
 ## Inputs in, writes out
 
@@ -87,8 +164,8 @@ save's checks ask about it, follow from the roles; `signature/2` adds what
 they cannot say. A step whose settings touch nothing (a fixed answer) runs in
 its side's head phase.
 
-What the roles cannot say about how the step runs, you state as `use` options,
-each `true` or `false` (the default):
+What the roles cannot say about how the step runs, you state as twelve trait
+options of `use`, each `true` or `false` (the default):
 
 ```elixir
 use Alternera.Plugin, ..., any_phase: true, stoppable: true
@@ -98,11 +175,15 @@ use Alternera.Plugin, ..., any_phase: true, stoppable: true
   with no body included (a step that answers or fails).
 - `body_required:` the step runs, to fail, on a body the proxy could not hold;
   its context's `unheld` says why.
+- `runs_bodiless:` with `body_required:`, the step also runs on a message
+  that has no body by the protocol (a 204, a 304, the response to a HEAD).
 - `stoppable:` the step keeps to its time itself, so the proxy's watchdog does
   not stop it.
 - `run_in_task:` the step runs in a task the proxy can kill.
 - `body_handles:` a body held in a file reaches the step as a handle, not
   read into memory.
+- `own_body_handle:` as `body_handles:`, for the step's own body in a body
+  phase only; the rest of its view is read for it.
 - `exchange:` the step reads the exchange as a whole, beyond the places its
   settings name.
 - `writes_url:` the step may write the request's URL.
@@ -114,8 +195,15 @@ use Alternera.Plugin, ..., any_phase: true, stoppable: true
   `extra` reaches its body run as `context.carried`. A configurable enum may
   then list `skips_head` and `skips_body`: values a Configuration step sets
   to leave one run out.
+- `json_doc:` the step reads and edits its own body through the body's JSON
+  document (`Inputs.edit_json/3`), never as text, so a body held in a file
+  is edited over the file.
 
-`call/3` answers `{:ok, writes}` (or with a summary for the execution row),
+`call/3` answers `{:ok, writes}` (or with a summary for the execution row,
+or a summary and an `extra` map: `outputs` the step's named outputs,
+`directives` for the rest of the exchange, `calls` the last
+`Provisional.Calls` handle, `record` what a played preview saves and `carry`
+for a `checks_head:` step's body run),
 `{:ok, inputs}` (or with a summary) after writing into its inputs with
 `Inputs.with_write/3`, which spares the proxy writing them a second time,
 `{:respond, answer, writes}` to answer the exchange, `{:refuse, type,
@@ -190,7 +278,7 @@ around each outbound call inside them.
 `Alternera.Plugin.Test.step!/2` and `run_step/4` run a step as the proxy
 does, and `release/3` gives back what it held.
 
-Three optional files go beside the module, each a path relative to the
+Four optional files go beside the module, each a path relative to the
 plugin's file, read at compile time and embedded in it:
 
 ```elixir
@@ -198,7 +286,8 @@ plugin's file, read at compile time and embedded in it:
     ...,
     docs: "docs/my_plugin.md",
     guide: "docs/guide.md",
-    recipes: "docs/recipes.md"
+    recipes: "docs/recipes.md",
+    migration_guides: "docs/migration_guides.md"
 ```
 
 - `docs:` is the plugin's page of the proxy's user guide, served as
@@ -217,6 +306,11 @@ plugin's file, read at compile time and embedded in it:
   sub-tab lists them with the plugin's id. `Alternera.Plugin.Recipes`
   reads the file, and a file it cannot index fails the build naming the
   recipe. The SDK's contract test checks both files.
+- `migration_guides:` is guides for a user bringing an integration from
+  another platform, in the format `Alternera.Plugin.MigrationGuides` reads.
+  The proxy serves them as `migrate:<plugin id>/<slug>` and finds them by a
+  query naming the platform or its words; a file it cannot index fails the
+  build, and the contract test checks it.
 
 ## Streaming a body
 
@@ -236,7 +330,7 @@ The step reads and writes its own body, and says so in `signature/2`:
 @impl true
 def signature(_settings, derived) do
   side = Location.phase_side(derived.direction || :request)
-  own = %{location: %{in: Location.own_body(side), path: nil}, at: []}
+  own = %{location: Location.own_body_at(side), at: []}
   %{derived | reads: derived.reads ++ [own], writes: derived.writes ++ [own]}
 end
 ```
@@ -336,5 +430,5 @@ no Gleam compiler.
   step saves (`SavedOutput`), a step's settings checked against the flow on
   a save (`Checks`) and a step the proxy's response cache looks up
   (`ResponseCache`). It works and Script and Validate are built on it, but
-  a release can change it with a changelog line.
+  a release can change it with a line in [CHANGELOG.md](../CHANGELOG.md).
 - **Everything else:** possible, and unsupported.
