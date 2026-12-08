@@ -6,7 +6,7 @@ it. The package depends on nothing of the proxy, so a plugin in a Mix project
 of its own can depend on it. Its own dependencies are `jason`, and `jsv` and
 `json_xema` for the JSON Schema checks (`Plugin.Provisional.JsonSchema`).
 
-    {:alternera_plugin_sdk, "~> 0.10.0"}
+    {:alternera_plugin_sdk, "~> 0.10.1"}
 
 What the SDK needs from the application it runs in comes through
 `Alternera.Plugin.Host`:
