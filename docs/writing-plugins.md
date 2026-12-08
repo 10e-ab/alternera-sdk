@@ -91,7 +91,13 @@ type, an enum value it does not list, a number outside `range`, a
 location that does not parse or that the step's direction cannot read or
 write, a To row that does not parse, a missing required field (unless a
 Configuration step may fill it), and a broken rule. It fills in each
-`default`. Each error is an `Alternera.Plugin.SettingError` with its path
+`default`. A number stored as text, as a form post stores it, is read as
+its number (0.10.1): for an `:integer`, a string that is, trimmed, an
+optional sign and digits (`"5"`, `" 404"`); for a `:number`, also a
+decimal with digits on both sides of its point (`"2.5"`). `range`
+applies to the number and `values` holds it; `raw` and the stored
+settings keep the text. Other text (`"5s"`, `"1e3"`, `".5"`, `"5.0"` for
+an `:integer`) is refused. Each error is an `Alternera.Plugin.SettingError` with its path
 in the settings, so the step editor shows it at its field; `init/1`
 answers them as words (`"case must be upper or lower"`, `"Set value 2:
 to: …"`). The schema keys it reads (`default`, `min_length`,
@@ -117,7 +123,10 @@ at its field; plain strings land in the step's error box.
 longer lists, an optional value that no longer passes and a list row with
 anything wrong in it, and names each in what it skipped; a wrong
 direction, a missing required top-level field, a broken top-level rule or an error from
-`settings_opts/1` still refuses the step. It never edits the stored
+`settings_opts/1` outside a row still refuses the step; an error
+`settings_opts/1` keys inside a list row skips that row like a schema
+error, and the hook runs again on the rest (`init/1` refuses both). It
+never edits the stored
 settings, so a kept row keeps its stored index: a list in `values` holds
 only the kept rows, and a plugin that names a row by its index (a
 template's path, an error's key) walks the list with

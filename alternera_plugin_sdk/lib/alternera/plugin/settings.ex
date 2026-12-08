@@ -58,6 +58,13 @@ defmodule Alternera.Plugin.Settings do
   with `null: false` refuses an explicit nil), or, for a field a
   Configuration step may fill, when it is empty (`""`, `[]`, `%{}`).
 
+  An `:integer` takes a string that is, trimmed, an optional sign and
+  digits (`"5"`, `" 404"`, `"-2"`: what a form post stores) as its number;
+  a `:number` also a decimal with digits on both sides of its point
+  (`"2.5"`). `range` then applies to the number and `values` holds it;
+  `raw` keeps the text. Other text (`"5s"`, `"1e3"`, `".5"`, `""`, and
+  `"5.0"` for an `:integer`) is refused as before.
+
   ## Rules
 
   Each names keys of the object it is given for. A key is set when the
@@ -87,10 +94,13 @@ defmodule Alternera.Plugin.Settings do
   re-casts them as stored with the skipped paths left out (`:skip`), so a
   kept row keeps its stored index in `locations`, in errors and in
   `rows/2`, and `raw` is the settings as stored. `skipped` on the cast
-  names the paths left out. It still
+  names the paths left out. A row `settings_opts/1` refuses with a
+  `SettingError` keyed inside it goes the same way, and the hook runs
+  again on the rest (a bounded number of rounds). It still
   refuses: settings that are not an object, a wrong or missing direction,
   a missing required top-level field, a broken top-level rule, and
-  whatever `settings_opts/1` refuses; with nothing usable left the step
+  whatever else `settings_opts/1` refuses (outside every row, or as a
+  plain message); with nothing usable left the step
   is unavailable, as for any `load/1` that refuses.
 
   ## Errors
@@ -239,12 +249,15 @@ defmodule Alternera.Plugin.Settings do
       # What a lenient load leaves out, by path (`load/2`), and the stored
       # indexes of the rows kept in each list it left rows out of.
       skip: MapSet.new(Keyword.get(opts, :skip, [])),
-      kept_rows: %{}
+      kept_rows: %{},
+      # The top level as given, defaults filled in, for a variant's `only`
+      # (`cast_item/4`).
+      top: %{}
     }
 
     case top(settings) do
       {:ok, map, ctx_errors} ->
-        ctx = %{ctx | errors: ctx_errors}
+        ctx = %{ctx | errors: ctx_errors, top: with_defaults(fields, map)}
         ctx = cast_direction(fields, map, ctx)
         {values, ctx} = cast_object(fields, map, [], ctx, Keyword.get(opts, :rules, []), true)
 
@@ -290,18 +303,46 @@ defmodule Alternera.Plugin.Settings do
   skipped entry named.
   """
   @spec load(module(), term()) :: {:ok, term(), [String.t()]} | {:error, [String.t()]}
-  def load(module, settings) do
-    case lenient(module, settings, [], [], 5) do
+  def load(module, settings), do: load_round(module, settings, [], [], 5)
+
+  # A round casts leniently, then runs `settings_opts/1`. Errors the hook
+  # keys inside a list row skip those rows as the schema's own do, and the
+  # round runs again on what is left; any other error of the hook (a plain
+  # message, a key outside every row) fails the load. Bounded by `tries`.
+  defp load_round(module, settings, skip, skipped, tries) do
+    case lenient(module, settings, skip, Enum.reverse(skipped), 5) do
       {:ok, cast, skipped} ->
-        case module |> hook(cast) |> rendered(module) do
-          {:ok, opts} -> {:ok, opts, skipped}
-          {:error, messages} -> {:error, messages}
+        case hook(module, cast) do
+          {:ok, opts} ->
+            {:ok, opts, skipped}
+
+          {:error, errors} ->
+            spots =
+              errors |> Enum.filter(&in_row?/1) |> Enum.map(&spot(&1, settings)) |> Enum.uniq()
+
+            if tries > 0 and is_map(settings) and Enum.all?(errors, &in_row?/1) and
+                 spots -- cast.skipped != [] do
+              schema = module.settings_schema()
+              more = Enum.map(errors, &("skipped: " <> message(schema, &1)))
+
+              load_round(
+                module,
+                settings,
+                Enum.uniq(cast.skipped ++ spots),
+                skipped ++ more,
+                tries - 1
+              )
+            else
+              {:error, Enum.map(errors, &message(module, &1))}
+            end
         end
 
       {:error, errors} ->
         {:error, Enum.map(errors, &message(module, &1))}
     end
   end
+
+  defp in_row?(%SettingError{key: key}), do: Enum.any?(key, &is_integer/1)
 
   @doc """
   Every error `init/1` would refuse `settings` with, as
@@ -323,6 +364,9 @@ defmodule Alternera.Plugin.Settings do
     case module.settings_opts(cast) do
       {:ok, opts} ->
         {:ok, opts}
+
+      {:error, []} ->
+        {:error, [SettingError.new([], "settings_opts/1 refused the settings")]}
 
       {:error, errors} when is_list(errors) ->
         {:error, Enum.map(errors, &as_error/1)}
@@ -467,8 +511,59 @@ defmodule Alternera.Plugin.Settings do
   @spec schema_problems([Plugin.schema_field()], [rule()], keyword()) :: [String.t()]
   def schema_problems(schema, rules \\ [], opts \\ []) do
     top = with_direction(schema, Keyword.get(opts, :directional, false))
-    rule_problems(top, rules, "settings_rules/0") ++ Enum.flat_map(schema, &field_problems/1)
+
+    rule_problems(top, rules, "settings_rules/0") ++
+      Enum.flat_map(schema, &field_problems/1) ++
+      only_problems(schema, Enum.map(top, & &1.key))
   end
+
+  # A variant's `only`, at any depth: top-level keys, each to a list of
+  # the string values it may hold.
+  defp only_problems(fields, top_keys) do
+    for {name, variant} <- variants_in(fields),
+        Map.has_key?(variant, :only),
+        problem <-
+          only_problem(variant.only, "#{name}'s #{inspect(variant[:value])} only", top_keys),
+        do: problem
+  end
+
+  defp only_problem(only, label, top_keys) when is_map(only) do
+    Enum.flat_map(only, fn {key, allowed} ->
+      cond do
+        key not in top_keys ->
+          ["#{label} names #{inspect(key)}, not a top-level key"]
+
+        not (is_list(allowed) and allowed != [] and Enum.all?(allowed, &is_binary/1)) ->
+          ["#{label}: #{key} is a list of the string values it allows"]
+
+        true ->
+          []
+      end
+    end)
+  end
+
+  defp only_problem(_only, label, _top_keys),
+    do: ["#{label} is a map of top-level keys to the values they allow"]
+
+  defp variants_in(fields) when is_list(fields) do
+    Enum.flat_map(fields, fn
+      %{item: %{variants: variants}} = field when is_list(variants) ->
+        Enum.flat_map(variants, fn variant ->
+          [{field.key, variant} | variants_in(Map.get(variant, :fields, []))]
+        end)
+
+      %{item: %{fields: inner}} ->
+        variants_in(inner)
+
+      %{fields: inner} ->
+        variants_in(inner)
+
+      _field ->
+        []
+    end)
+  end
+
+  defp variants_in(_fields), do: []
 
   defp field_problems(field) do
     List.flatten([
@@ -507,14 +602,13 @@ defmodule Alternera.Plugin.Settings do
     ])
   end
 
-  defp pattern_problems(%{pattern: pattern} = field) do
-    case is_binary(pattern) && Regex.compile(pattern) do
-      {:ok, _regex} -> []
-      _other -> ["#{field.key}: pattern is a regular expression's source text"]
-    end
+  defp pattern_problems(field) do
+    for key <- [:pattern, :key_pattern],
+        Map.has_key?(field, key),
+        source = Map.fetch!(field, key),
+        not (is_binary(source) and match?({:ok, _regex}, Regex.compile(source))),
+        do: "#{field.key}: #{key} is a regular expression's source text"
   end
-
-  defp pattern_problems(_field), do: []
 
   defp default_problems(%{default: default} = field) do
     field = Map.drop(field, [:default])
@@ -608,6 +702,16 @@ defmodule Alternera.Plugin.Settings do
 
   # The direction goes first: a location field's checks and the
   # `only_when` rules need it.
+  defp with_defaults(fields, map) do
+    Enum.reduce(fields, map, fn
+      %{key: key, default: default}, map ->
+        if is_nil(Map.get(map, key)), do: Map.put(map, key, default), else: map
+
+      _field, map ->
+        map
+    end)
+  end
+
   defp cast_direction(fields, map, ctx) do
     case Enum.find(fields, &(&1[:type] == :direction)) do
       %{key: key} = field ->
@@ -767,11 +871,30 @@ defmodule Alternera.Plugin.Settings do
   defp cast_value(%{type: :integer} = field, value, at, ctx) when is_integer(value),
     do: in_range(field, value, at, ctx, "a whole number")
 
+  # Form posts store numbers as text: a trimmed string of digits, with an
+  # optional sign, is read as its number (`values` holds the number, `raw`
+  # the text). Nothing else is: not "5s", "5.0", "1e3" or "".
+  defp cast_value(%{type: :integer} = field, value, at, ctx) when is_binary(value) do
+    case numeral(value, ~r/\A[+-]?[0-9]+\z/) do
+      {:ok, number} -> cast_value(field, number, at, ctx)
+      :error -> fail(ctx, at, field, :type, "must be #{range_text(field, "a whole number")}")
+    end
+  end
+
   defp cast_value(%{type: :integer} = field, _value, at, ctx),
     do: fail(ctx, at, field, :type, "must be #{range_text(field, "a whole number")}")
 
   defp cast_value(%{type: :number} = field, value, at, ctx) when is_number(value),
     do: in_range(field, value, at, ctx, "a number")
+
+  # As `:integer`, and a decimal with digits on both sides of its point
+  # ("2.5" reads as 2.5, "2" as 2); no exponent, no bare point.
+  defp cast_value(%{type: :number} = field, value, at, ctx) when is_binary(value) do
+    case numeral(value, ~r/\A[+-]?[0-9]+(\.[0-9]+)?\z/) do
+      {:ok, number} -> cast_value(field, number, at, ctx)
+      :error -> fail(ctx, at, field, :type, "must be #{range_text(field, "a number")}")
+    end
+  end
 
   defp cast_value(%{type: :number} = field, _value, at, ctx),
     do: fail(ctx, at, field, :type, "must be #{range_text(field, "a number")}")
@@ -832,12 +955,12 @@ defmodule Alternera.Plugin.Settings do
         else: {value, %{}}
 
     {values, ctx} = cast_object(fields, known, at, ctx, Map.get(field, :rules, []), false)
-    {:ok, Map.merge(others, values), ctx}
+    {:ok, Map.merge(others, values), key_pattern(field, others, at, ctx)}
   end
 
   defp cast_value(%{type: :map} = field, value, at, ctx) do
     if is_map(value) and not is_struct(value),
-      do: {:ok, value, ctx},
+      do: {:ok, value, key_pattern(field, value, at, ctx)},
       else: fail(ctx, at, field, :type, "must be an object")
   end
 
@@ -869,6 +992,37 @@ defmodule Alternera.Plugin.Settings do
   # A type `cast` does not know is taken as it is.
   defp cast_value(_field, value, _at, ctx), do: {:ok, value, ctx}
 
+  defp numeral(text, form) do
+    text = String.trim(text)
+
+    cond do
+      not Regex.match?(form, text) -> :error
+      String.contains?(text, ".") -> {:ok, elem(Float.parse(text), 0)}
+      true -> {:ok, String.to_integer(text)}
+    end
+  end
+
+  # A map's own keys (`key_pattern`), each refused at its key: the
+  # schema says them when the map lists no fields, or takes others.
+  defp key_pattern(%{key_pattern: pattern} = field, map, at, ctx) when is_binary(pattern) do
+    regex = regex(pattern)
+
+    map
+    |> Map.keys()
+    |> Enum.reject(&(is_binary(&1) and Regex.match?(regex, &1)))
+    |> Enum.sort()
+    |> Enum.reduce(ctx, fn key, ctx ->
+      add(ctx, %SettingError{
+        key: at ++ [key],
+        role: Map.get(field, :role),
+        rule: :pattern,
+        message: "#{name(at)} key #{inspect(key)} must match #{pattern}"
+      })
+    end)
+  end
+
+  defp key_pattern(_field, _map, _at, ctx), do: ctx
+
   defp cast_item(:string, item, _at, ctx) when is_binary(item), do: {item, ctx}
 
   defp cast_item(:string, item, at, ctx),
@@ -885,6 +1039,8 @@ defmodule Alternera.Plugin.Settings do
         {item, add(ctx, error(ctx, at ++ [tag], %{}, :variant, "must be #{or_list(values)}"))}
 
       variant ->
+        ctx = only(variant, tag, at, ctx)
+
         {values, ctx} =
           cast_object(
             Map.get(variant, :fields, []),
@@ -903,6 +1059,27 @@ defmodule Alternera.Plugin.Settings do
     do: {item, add(ctx, error(ctx, at, %{}, :object, "must be an object"))}
 
   defp cast_item(_schema, item, _at, ctx), do: {item, ctx}
+
+  # A variant's `only`: the top-level keys it names hold one of its values.
+  defp only(%{only: only, value: value}, tag, at, ctx) when is_map(only) do
+    Enum.reduce(only, ctx, fn {key, allowed}, ctx ->
+      # `schema_problems/3` refuses an `only` of another shape; atoms are
+      # taken as their strings rather than refusing every row.
+      allowed = for one <- List.wrap(allowed), is_binary(one) or is_atom(one), do: to_string(one)
+
+      if Map.get(ctx.top, key) in allowed do
+        ctx
+      else
+        add(ctx, %SettingError{
+          key: at ++ [tag],
+          rule: :variant,
+          message: "#{tag} #{value} is only for a #{key} of #{or_list(allowed)}"
+        })
+      end
+    end)
+  end
+
+  defp only(_variant, _tag, _at, ctx), do: ctx
 
   defp location(field, value, at, ctx) do
     access = if field.role == :target, do: :write, else: :read
@@ -1160,6 +1337,7 @@ defmodule Alternera.Plugin.Settings do
   defp or_list(items), do: words(items, "or")
   defp and_list(items), do: words(items, "and")
 
+  defp words([], _joint), do: "nothing"
   defp words([one], _joint), do: to_string(one)
 
   defp words(items, joint) do

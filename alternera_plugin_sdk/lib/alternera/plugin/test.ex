@@ -545,7 +545,7 @@ defmodule Alternera.Plugin.Test do
                 [:reveal] ++
                 [:json_schema, :api_definition, :fields] ++
                 [:default, :min_length, :max_length, :pattern, :trim, :max_bytes, :null] ++
-                [:min_items, :max_items, :allows, :kinds, :additional, :rules]
+                [:min_items, :max_items, :allows, :kinds, :additional, :rules, :key_pattern]
 
   @doc """
   Whether `settings` hold every required field a Configuration step may

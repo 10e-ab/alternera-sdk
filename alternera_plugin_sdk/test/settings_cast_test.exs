@@ -281,11 +281,25 @@ defmodule Alternera.Plugin.SettingsCastTest do
             {item, i} <- Settings.rows(cast, ["groups", g, "items"]),
             do: {g, i, item["n"]}
 
-      if Enum.any?(properties, fn {name, _value, _index} -> name == "refused" end) do
-        {_name, _value, index} = Enum.find(properties, &(elem(&1, 0) == "refused"))
-        {:error, [SettingError.new(["properties", index, "name"], "name is refused")]}
-      else
-        {:ok, %{properties: properties, items: items, locations: Map.keys(cast.locations)}}
+      refused =
+        for {"refused", _value, index} <- properties,
+            do: SettingError.new(["properties", index, "name"], "name is refused")
+
+      cond do
+        cast.values["destination"] == "closed" ->
+          {:error, [SettingError.new(["destination"], "destination is closed")]}
+
+        cast.values["destination"] == "never" ->
+          {:error, ["not today"]}
+
+        cast.values["destination"] == "silent" ->
+          {:error, []}
+
+        refused != [] ->
+          {:error, refused}
+
+        true ->
+          {:ok, %{properties: properties, items: items, locations: Map.keys(cast.locations)}}
       end
     end
 
@@ -393,6 +407,172 @@ defmodule Alternera.Plugin.SettingsCastTest do
     end
   end
 
+  describe "numbers stored as text" do
+    @numbers [
+      %{key: "n", type: :integer, required: false, range: {1, 600}, description: "N."},
+      %{key: "x", type: :number, required: false, description: "X."}
+    ]
+
+    test "an :integer reads a trimmed, optionally signed string of digits as its number" do
+      for {text, number} <- [{"5", 5}, {" 404 ", 404}, {"+7", 7}, {"0012", 12}] do
+        settings = %{"n" => text}
+        assert {:ok, cast} = Settings.cast_schema(@numbers, settings)
+        assert cast.values["n"] === number
+        assert cast.raw == settings
+      end
+    end
+
+    test "an :integer refuses any other text, and the range applies to the number" do
+      for text <- ["5s", "5.0", "1e3", "  ", "-", "5 5", "0x10"] do
+        assert {:error, [%SettingError{key: ["n"], rule: :type}]} =
+                 Settings.cast_schema(@numbers, %{"n" => text}),
+               "accepted #{inspect(text)}"
+      end
+
+      assert {:error, [%SettingError{key: ["n"], rule: :range}]} =
+               Settings.cast_schema(@numbers, %{"n" => "-2"})
+
+      assert {:error, [%SettingError{key: ["n"], rule: :range}]} =
+               Settings.cast_schema(@numbers, %{"n" => "601"})
+
+      # "" is absent where a Configuration step may fill the field; elsewhere
+      # it is text that is no number.
+      assert {:error, [%SettingError{key: ["n"], rule: :type}]} =
+               Settings.cast_schema(@numbers, %{"n" => ""}, configurable: [])
+    end
+
+    test "a stored digit string loads as its number" do
+      assert {:ok, %{"calls" => 5}} =
+               Throttle.init(%{"name" => "a", "calls" => " 5", "per_ms" => "1"})
+    end
+
+    test "a :number also reads a decimal with digits on both sides of its point" do
+      for {text, number} <- [{"2", 2}, {" -2.5", -2.5}, {"0.25", 0.25}] do
+        assert {:ok, cast} = Settings.cast_schema(@numbers, %{"x" => text})
+        assert cast.values["x"] === number
+      end
+
+      for text <- [".5", "5.", "1e3", "2,5", "  ", "abc"] do
+        assert {:error, [%SettingError{key: ["x"], rule: :type}]} =
+                 Settings.cast_schema(@numbers, %{"x" => text}),
+               "accepted #{inspect(text)}"
+      end
+    end
+  end
+
+  describe "a map's key_pattern and a variant's only" do
+    @schema [
+      %{key: "headers", type: :map, required: false, key_pattern: "^[a-z-]+$", description: "H."},
+      %{
+        key: "rules",
+        type: :list,
+        required: false,
+        description: "R.",
+        item: %{
+          tag: "type",
+          variants: [
+            %{value: "query", description: "Q.", fields: [], only: %{"direction" => ["request"]}},
+            %{value: "body", description: "B.", fields: []}
+          ]
+        }
+      }
+    ]
+
+    test "each key the pattern refuses is an error at its key" do
+      assert {:error, [%SettingError{key: ["headers", "X_Bad"], rule: :pattern} = error]} =
+               Settings.cast_schema(@schema, %{"headers" => %{"x-ok" => "1", "X_Bad" => "2"}})
+
+      assert error.message == ~s(headers key "X_Bad" must match ^[a-z-]+$)
+    end
+
+    test "a variant's only refuses it on settings whose key holds another value" do
+      rules = [%{"type" => "body"}, %{"type" => "query"}]
+
+      assert {:ok, _} =
+               Settings.cast_schema(@schema, %{"direction" => "request", "rules" => rules},
+                 directional: true
+               )
+
+      assert {:error, [%SettingError{key: ["rules", 1, "type"], rule: :variant} = error]} =
+               Settings.cast_schema(@schema, %{"direction" => "response", "rules" => rules},
+                 directional: true
+               )
+
+      assert error.message == "type query is only for a direction of request"
+    end
+
+    test "a variant's only reads a top-level key's default when the settings leave it out" do
+      schema = [
+        %{key: "mode", type: :string, required: false, default: "strict", description: "M."},
+        %{
+          key: "rows",
+          type: :list,
+          required: false,
+          description: "R.",
+          item: %{
+            tag: "type",
+            variants: [
+              %{value: "a", description: "A.", fields: [], only: %{"mode" => ["strict"]}}
+            ]
+          }
+        }
+      ]
+
+      assert {:ok, _} = Settings.cast_schema(schema, %{"rows" => [%{"type" => "a"}]})
+
+      assert {:error, [%SettingError{key: ["rows", 0, "type"], rule: :variant}]} =
+               Settings.cast_schema(schema, %{"mode" => "loose", "rows" => [%{"type" => "a"}]})
+
+      assert [] = Settings.schema_problems(schema)
+    end
+
+    test "an only of the wrong shape is a schema problem, not a crash" do
+      variant = fn only -> %{value: "a", description: "A.", fields: [], only: only} end
+
+      schema = fn only ->
+        [
+          %{
+            key: "rows",
+            type: :list,
+            required: false,
+            description: "R.",
+            item: %{tag: "type", variants: [variant.(only)]}
+          }
+        ]
+      end
+
+      assert ["rows's \"a\" only: direction is a list of the string values it allows"] =
+               Settings.schema_problems(schema.(%{"direction" => [:request]}), [],
+                 directional: true
+               )
+
+      assert ["rows's \"a\" only names \"mode\", not a top-level key"] =
+               Settings.schema_problems(schema.(%{"mode" => ["x"]}))
+
+      assert ["rows's \"a\" only is a map of top-level keys to the values they allow"] =
+               Settings.schema_problems(schema.(["request"]))
+
+      settings = %{"direction" => "request", "rows" => [%{"type" => "a"}]}
+
+      assert {:ok, _} =
+               Settings.cast_schema(schema.(%{"direction" => [:request]}), settings,
+                 directional: true
+               )
+
+      assert {:error, [%SettingError{rule: :variant}]} =
+               Settings.cast_schema(schema.(%{"direction" => "response"}), settings,
+                 directional: true
+               )
+    end
+
+    test "a key_pattern that does not compile is a schema problem" do
+      field = %{key: "h", type: :map, required: false, key_pattern: "(", description: "H."}
+
+      assert ["h: key_pattern is a regular expression's source text"] =
+               Settings.schema_problems([field])
+    end
+  end
+
   describe "the generated init/1 and load/1" do
     test "init/1 renders the errors; settings_opts/1's own errors pass through" do
       assert {:ok, %{"name" => "a", "calls" => 1}} =
@@ -461,7 +641,37 @@ defmodule Alternera.Plugin.SettingsCastTest do
 
       # An error settings_opts/1 keys at the stored index renders that row.
       refused = put_in(settings, ["properties", Access.at(1), "name"], "refused")
-      assert {:error, ["property 2: name is refused"]} = Publish.load(refused)
+
+      assert {:ok, %{properties: []},
+              [
+                "skipped: property 1: name must be text of at most 256 bytes",
+                "skipped: property 2: name is refused"
+              ]} = Publish.load(refused)
+
+      # init/1 stays strict: the hook's row error refuses the step.
+      strict = put_in(refused, ["properties", Access.at(0), "name"], "ok")
+      assert {:error, ["property 2: name is refused"]} = Publish.init(strict)
+    end
+
+    test "a hook error keyed in a row skips the row; any other fails the load" do
+      base = %{"operation" => "publish", "direction" => "request", "destination" => "orders"}
+
+      rows = [
+        %{"name" => "refused", "value" => "${a}"},
+        %{"name" => "kept", "value" => "${b}"},
+        %{"name" => "refused", "value" => "${c}"}
+      ]
+
+      assert {:ok, %{properties: [{"kept", "${b}", 1}]}, [_, _]} =
+               Publish.load(Map.put(base, "properties", rows))
+
+      assert {:error, ["destination is closed"]} =
+               Publish.load(%{base | "destination" => "closed"})
+
+      assert {:error, ["not today"]} = Publish.load(%{base | "destination" => "never"})
+
+      assert {:error, ["settings_opts/1 refused the settings"]} =
+               Publish.load(%{base | "destination" => "silent"})
     end
 
     test "nested lists: an inner row goes alone, every index stays stored" do
