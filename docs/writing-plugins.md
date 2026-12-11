@@ -17,7 +17,7 @@ you choose.
 # mix.exs
 defp deps do
   [
-    {:alternera_plugin_sdk, "~> 0.10.1"},
+    {:alternera_plugin_sdk, "~> 0.10.2"},
     # For the step editor (`editor/0`), unless the plugin names one of the
     # proxy's built-in editors:
     {:alternera_plugin_editor, "~> 0.10.0"}
@@ -162,6 +162,45 @@ the words in `errors` as the fallback. It may draw most fields with
 Without `settings: :cast` a plugin writes `init/1` itself, as before, and
 `editor/0` is required. `Alternera.Plugin` documents every callback; those
 it lists in `@optional_callbacks` may be left out.
+
+### Installation settings
+
+Some settings belong to the installation, not to a step: what the process
+needs to start or what is a fact about the machine (a host's root and
+pool, a cache directory, a limit, a reference to a secret). A plugin
+declares their shape with the optional `installation_schema/0`, in the
+same schema language:
+
+```elixir
+@impl true
+def installation_schema do
+  [
+    %{key: "root", type: :string, required: true, description: "Where the host lives."},
+    %{key: "protocol", type: :enum, required: false, default: :frames,
+      values: [:frames, :http2], description: "How calls reach it."},
+    %{key: "token", type: :string, required: false, secret: true,
+      description: "The registry's token."}
+  ]
+end
+```
+
+The proxy reads the installation's settings file (a YAML file, a section
+per package keyed by its application name, `my_plugin:`), checks the
+section against the schema with `Alternera.Plugin.Installation.check/3`
+before anything starts, refuses to start on any error, each named by its
+path (`my_plugin.root is required`), and puts the values into the
+package's application environment: the plugin reads them with
+`Application.get_env(:my_plugin, :root)`. Objects come as maps with atom
+keys, and an `:enum` of atoms takes their names from the file
+(`protocol: http2` is `:http2`). A field marked `secret: true` (a
+`:string`, or a `:map` without `fields` whose values are all credentials)
+is never shown or logged. A plugin without the callback takes no section.
+
+A package that holds settings but is no plugin (a runtime its plugins
+share) puts the callback on a module with
+`@behaviour Alternera.Plugin.Installation` and names it in its
+application environment (`application: [env: [installation_schema:
+MyRuntime.Installation]]`).
 
 ## Inputs in, writes out
 
@@ -389,25 +428,18 @@ end
 ## Building it into the proxy
 
 A plugin is built into the proxy, not loaded at run time. In the proxy's
-source, create `config/plugins.exs` (it is git-ignored):
-
-```elixir
-import Config
-
-config :alternera, :plugins, [MyPlugin]
-
-config :alternera, :plugin_deps, [
-  {:my_plugin, git: "https://example.com/my_plugin.git", tag: "v1.0.0"}
-]
-```
+source, add it with the proxy's mix task, from Hex, a git tag or a path:
 
 ```bash
-mix deps.get
+mix alternera.plugin add my_plugin --git https://example.com/my_plugin.git --tag v1.0.0
 ```
 
-```bash
-mix assets.build
-```
+It writes the git-ignored `config/plugins.exs`, a plain data file with
+the dependencies and the plugin modules (`%{deps: [...], plugins:
+[MyPlugin]}`), fetches and compiles the package, finds its plugin modules
+and brings its hooks and classes into the asset build. `mix
+alternera.plugin list` shows what is built in and the installation
+settings each package declares; `remove` takes one out.
 
 With the file present the lock is `plugins.lock`, git-ignored and seeded from
 `mix.lock`, so your build changes no tracked file. In a Docker build the file and

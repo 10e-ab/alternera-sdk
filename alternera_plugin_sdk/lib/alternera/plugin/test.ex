@@ -545,7 +545,8 @@ defmodule Alternera.Plugin.Test do
                 [:reveal] ++
                 [:json_schema, :api_definition, :fields] ++
                 [:default, :min_length, :max_length, :pattern, :trim, :max_bytes, :null] ++
-                [:min_items, :max_items, :allows, :kinds, :additional, :rules, :key_pattern]
+                [:min_items, :max_items, :allows, :kinds, :additional, :rules, :key_pattern] ++
+                [:secret]
 
   @doc """
   Whether `settings` hold every required field a Configuration step may
@@ -598,11 +599,70 @@ defmodule Alternera.Plugin.Test do
   end
 
   @doc """
+  What is wrong with a plugin's `installation_schema/0`, as messages, `[]`
+  for a plugin that defines none: each field's problems
+  (as `schema_field_problems/1`, but an enum may list atoms), a key listed twice, and the schema's own
+  (`Alternera.Plugin.Installation.schema_problems/1`).
+  """
+  @spec installation_problems(module()) :: [String.t()]
+  def installation_problems(plugin) do
+    case Alternera.Plugin.Installation.schema(plugin) do
+      nil ->
+        []
+
+      fields when is_list(fields) ->
+        keys = Enum.map(fields, & &1[:key])
+
+        List.flatten([
+          Enum.map(fields, &field_problems/1),
+          if(keys == Enum.uniq(keys), do: [], else: ["installation_schema/0 repeats a key"]),
+          Alternera.Plugin.Installation.schema_problems(fields)
+        ])
+
+      other ->
+        ["installation_schema/0 is a list of fields, not #{inspect(other)}"]
+    end
+  end
+
+  @doc """
   What is wrong with a `settings_schema/0` field (`t:Alternera.Plugin.schema_field/0`),
   as a list of messages; `[]` for a well-formed one.
   """
   @spec schema_field_problems(term()) :: [String.t()]
-  def schema_field_problems(%{} = field) do
+  def schema_field_problems(field), do: field_problems(field) ++ atom_value_problems(field)
+
+  # An installation schema's enum may list atoms (its values reach the
+  # application environment as atoms); a step's stays text, which the
+  # editor, the JSON Schema export and `only` read.
+  defp atom_value_problems(%{} = field) do
+    own =
+      if field[:type] == :enum and is_list(field[:values]) and
+           Enum.any?(field[:values], &(is_atom(&1) and not is_nil(&1))),
+         do: ["#{field[:key]}: a step's enum lists text values"],
+         else: []
+
+    own ++ Enum.flat_map(nested_fields(field), &atom_value_problems/1)
+  end
+
+  defp atom_value_problems(_other), do: []
+
+  defp nested_fields(%{fields: fields}) when is_list(fields), do: fields
+  defp nested_fields(%{item: %{fields: fields}}) when is_list(fields), do: fields
+
+  defp nested_fields(%{item: %{variants: variants}}) when is_list(variants),
+    do: Enum.flat_map(variants, &(&1[:fields] || []))
+
+  defp nested_fields(_field), do: []
+
+  defp variant_key_problems(field, variant) do
+    keys = Enum.map(variant[:fields] || [], & &1[:key])
+
+    if keys == Enum.uniq(keys),
+      do: [],
+      else: ["#{field[:key]}: variant #{inspect(variant[:value])}'s fields repeat a key"]
+  end
+
+  defp field_problems(%{} = field) do
     List.flatten([
       if(Map.keys(field) -- @field_keys != [],
         do: ["unknown keys in #{inspect(field)}"],
@@ -622,7 +682,7 @@ defmodule Alternera.Plugin.Test do
     ])
   end
 
-  def schema_field_problems(other), do: ["a schema field is a map, not #{inspect(other)}"]
+  defp field_problems(other), do: ["a schema field is a map, not #{inspect(other)}"]
 
   # Settings by match (`configurable`, `reveal`).
   defp by_match_problems(field) do
@@ -724,7 +784,8 @@ defmodule Alternera.Plugin.Test do
     values = Map.get(field, :values)
 
     cond do
-      not (is_list(values) and values != [] and Enum.all?(values, &is_binary/1)) ->
+      not (is_list(values) and values != [] and
+               Enum.all?(values, &(is_binary(&1) or (is_atom(&1) and not is_nil(&1))))) ->
         ["#{field[:key]}: an enum lists its values"]
 
       not Enum.all?(Map.get(field, :aliases, %{}), fn {_alias, v} -> v in values end) ->
@@ -748,7 +809,7 @@ defmodule Alternera.Plugin.Test do
     keys = Enum.map(fields, & &1[:key])
 
     if keys == Enum.uniq(keys),
-      do: Enum.flat_map(fields, &schema_field_problems/1),
+      do: Enum.flat_map(fields, &field_problems/1),
       else: ["#{field[:key]}: the item's fields repeat a key"]
   end
 
@@ -767,7 +828,8 @@ defmodule Alternera.Plugin.Test do
             do: [],
             else: ["#{field[:key]}: variant #{inspect(variant[:value])} needs a description"]
           ),
-          Enum.flat_map(variant[:fields] || [], &schema_field_problems/1)
+          Enum.flat_map(variant[:fields] || [], &field_problems/1),
+          variant_key_problems(field, variant)
         ]
       end
     ])
@@ -796,7 +858,7 @@ defmodule Alternera.Plugin.Test do
     keys = Enum.map(fields, & &1[:key])
 
     if keys == Enum.uniq(keys),
-      do: Enum.flat_map(fields, &schema_field_problems/1),
+      do: Enum.flat_map(fields, &field_problems/1),
       else: ["#{field[:key]}: the object's fields repeat a key"]
   end
 
