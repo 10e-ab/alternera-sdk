@@ -58,6 +58,10 @@ defmodule Alternera.Plugin.Settings do
   with `null: false` refuses an explicit nil), or, for a field a
   Configuration step may fill, when it is empty (`""`, `[]`, `%{}`).
 
+  An `:enum` whose `values` are atoms also takes an atom's name as text
+  (`"http2"` as `:http2`), for installation settings read from a file
+  (`Alternera.Plugin.Installation`).
+
   An `:integer` takes a string that is, trimmed, an optional sign and
   digits (`"5"`, `" 404"`, `"-2"`: what a form post stores) as its number;
   a `:number` also a decimal with digits on both sides of its point
@@ -864,6 +868,7 @@ defmodule Alternera.Plugin.Settings do
     cond do
       value in values -> {:ok, value, ctx}
       is_binary(value) and is_map_key(aliases, value) -> {:ok, Map.fetch!(aliases, value), ctx}
+      (atom = named_atom(values, value)) != nil -> {:ok, atom, ctx}
       true -> fail(ctx, at, field, :enum, "must be #{or_list(values)}")
     end
   end
@@ -992,6 +997,13 @@ defmodule Alternera.Plugin.Settings do
   # A type `cast` does not know is taken as it is.
   defp cast_value(_field, value, _at, ctx), do: {:ok, value, ctx}
 
+  # An enum of atoms takes their names as text (a file has no atoms):
+  # `"http2"` reads as `:http2`, `"true"` as `true`.
+  defp named_atom(values, value) when is_binary(value),
+    do: Enum.find(values, &(is_atom(&1) and not is_nil(&1) and Atom.to_string(&1) == value))
+
+  defp named_atom(_values, _value), do: nil
+
   defp numeral(text, form) do
     text = String.trim(text)
 
@@ -1033,7 +1045,7 @@ defmodule Alternera.Plugin.Settings do
        do: cast_object(fields, item, at, ctx, Map.get(item_schema, :rules, []), false)
 
   defp cast_item(%{tag: tag, variants: variants}, %{} = item, at, ctx) when not is_struct(item) do
-    case Enum.find(variants, &(&1.value == Map.get(item, tag))) do
+    case Enum.find(variants, &(&1.value == tag_text(Map.get(item, tag)))) do
       nil ->
         values = Enum.map(variants, & &1.value)
         {item, add(ctx, error(ctx, at ++ [tag], %{}, :variant, "must be #{or_list(values)}"))}
@@ -1051,7 +1063,7 @@ defmodule Alternera.Plugin.Settings do
             false
           )
 
-        {Map.put(values, tag, Map.fetch!(item, tag)), ctx}
+        {Map.put(values, tag, variant.value), ctx}
     end
   end
 
@@ -1059,6 +1071,13 @@ defmodule Alternera.Plugin.Settings do
     do: {item, add(ctx, error(ctx, at, %{}, :object, "must be an object"))}
 
   defp cast_item(_schema, item, _at, ctx), do: {item, ctx}
+
+  # A tag is text; Elixir config may write it as an atom (`kind: :http`),
+  # which names the variant of the same text.
+  defp tag_text(value) when is_atom(value) and value not in [nil, true, false],
+    do: Atom.to_string(value)
+
+  defp tag_text(value), do: value
 
   # A variant's `only`: the top-level keys it names hold one of its values.
   defp only(%{only: only, value: value}, tag, at, ctx) when is_map(only) do

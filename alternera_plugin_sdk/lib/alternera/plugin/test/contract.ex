@@ -237,6 +237,10 @@ defmodule Alternera.Plugin.Test.Contract do
           assert PluginTest.part_skip_problems(@contract_plugin) == []
         end
 
+        test "describes its installation settings well, when it declares any" do
+          assert PluginTest.installation_problems(@contract_plugin) == []
+        end
+
         test "casts its settings from its schema, when it declares settings: :cast" do
           assert PluginTest.cast_problems(@contract_plugin, @contract_settings) == []
         end

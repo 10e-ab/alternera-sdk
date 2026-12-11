@@ -865,6 +865,13 @@ defmodule Alternera.Plugin do
     * `kinds` — the location kinds (`in`) a location field takes.
     * `fields` with `additional: true` — a `:map` that also takes keys
       it does not list.
+    * `values` of an `:enum` may be atoms (an installation schema's,
+      `Alternera.Plugin.Installation`): a value is then also taken as
+      the atom's name, `"http2"` as `:http2`, since a file has no atoms.
+    * `secret` — `true`: a `:string` that holds a credential, never shown
+      or logged (`Alternera.Plugin.Installation.mask/2`). For installation
+      settings; a step's settings reference a secret instead
+      (`Alternera.Plugin.Secret`).
     * `key_pattern` — a regular expression's source each key of a `:map`
       matches (every key of one without `fields`, the others of one with
       `additional: true`); a key it refuses is an error at that key.
@@ -882,7 +889,7 @@ defmodule Alternera.Plugin do
             :enum | :integer | :number | :string | :boolean | :map | :list | :json | :direction,
           required(:required) => boolean(),
           required(:description) => String.t(),
-          optional(:values) => [String.t()],
+          optional(:values) => [String.t() | atom()],
           optional(:aliases) => %{String.t() => String.t()},
           optional(:range) => {integer(), integer()},
           optional(:item) => :string | schema_variants() | %{fields: [schema_field()]},
@@ -914,7 +921,8 @@ defmodule Alternera.Plugin do
           optional(:kinds) => [atom() | String.t()],
           optional(:additional) => boolean(),
           optional(:rules) => [Alternera.Plugin.Settings.rule()],
-          optional(:key_pattern) => String.t()
+          optional(:key_pattern) => String.t(),
+          optional(:secret) => boolean()
         }
 
   @typedoc """
@@ -984,6 +992,11 @@ defmodule Alternera.Plugin do
               {:ok, opts()} | {:error, [String.t() | Alternera.Plugin.SettingError.t()]}
   @callback describe(settings()) :: String.t()
   @callback settings_schema() :: [schema_field()]
+  # The shape of the plugin's installation settings: what the process
+  # needs to start or what belongs to the machine (host roots, pools,
+  # limits, references to secrets), as opposed to a step's settings
+  # (`Alternera.Plugin.Installation`). A plugin without it takes none.
+  @callback installation_schema() :: [schema_field()]
   @callback calls(opts()) :: [String.t()]
   @callback sides() :: [:request | :response | :on_error | :pivot]
   @callback side_effect?() :: boolean()
@@ -1110,7 +1123,8 @@ defmodule Alternera.Plugin do
                       variable_readers: 1,
                       variables_changed: 1,
                       settings_rules: 0,
-                      settings_opts: 1
+                      settings_opts: 1,
+                      installation_schema: 0
 
   require Logger
 

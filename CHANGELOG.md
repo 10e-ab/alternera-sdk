@@ -4,6 +4,40 @@ Every change to a contract in this repository gets a line here, by package.
 A change to a `Provisional` module needs a line but no new major (see "What
 is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
 
+## 0.10.2 (unreleased)
+
+### alternera_plugin_sdk
+
+Added:
+
+- `installation_schema/0`, an optional callback of `Alternera.Plugin`:
+  the shape of the plugin's installation settings (host roots, pools,
+  limits, references to secrets), in the schema language step settings
+  use. A package that is no plugin declares it on a module with
+  `@behaviour Alternera.Plugin.Installation`, named in its application
+  environment under `:installation_schema`.
+- `Alternera.Plugin.Installation`: `check/3` checks a section (a keyword
+  list or a map, atom or string keys at any depth) and gives the values
+  as the application environment holds them (atom keys for the fields
+  the schema lists) or every error with its path (`path_text/1`,
+  `error_text/2`: `hosts[0].pool.max must be a whole number from 1 to
+  64`); `schema/1` and `schema_for_app/2` find a package's schema;
+  `secret_paths/2` and `mask/2` find and hide secret values;
+  `schema_problems/1` checks a schema.
+- `secret: true` on a `:string` schema field, or on a `:map` without
+  `fields` (each value a credential, the keys in view): never shown or
+  logged; `mask/2` covers a list row whose tag names no variant with every
+  variant's secrets.
+- An installation schema's `:enum` may list atoms; `cast` then also takes
+  an atom's name as text (`"http2"` as `:http2`, `"true"` as `true`). A
+  step's `settings_schema/0` keeps text values (the contract kit says so).
+- A list's variant tag written as an atom (`kind: :http`) names the
+  variant of the same text, and comes back as text.
+- `check/3` refuses an object that names a key twice, as an atom and as
+  text, instead of keeping one.
+- The contract kit checks an installation schema
+  (`Plugin.Test.installation_problems/1`).
+
 ## 0.10.1 (2026-12-08)
 
 ### alternera_plugin_sdk
