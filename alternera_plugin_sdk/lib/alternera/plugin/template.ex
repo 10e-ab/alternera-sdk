@@ -33,7 +33,7 @@ defmodule Alternera.Plugin.Template do
   # What `Variables.resolve/2` substitutes: whole names, and the prefixes
   # of names with a part after a dot.
   @facts ~w(method path client_ip request_id timestamp allowed_methods)
-  @namespaces ~w(var error steps input context path client_cert caller)
+  @namespaces ~w(var error steps input context path client_cert client)
   # The fields `${error.…}` takes, as `Variables` substitutes them; the
   # other namespaces take names that only the pipeline knows.
   @error_fields ~w(type message step_id status target attempt outputs step request response cause answer)
@@ -139,6 +139,10 @@ defmodule Alternera.Plugin.Template do
       known -> "${error.#{known}#{String.replace_prefix(rest, field, "")}}"
     end
   end
+
+  # The signed-in client's namespace before 0.10.3, whose `key` is `ref`.
+  defp meant("caller", "key"), do: "${client.ref}"
+  defp meant("caller", rest) when is_binary(rest), do: "${client.#{rest}}"
 
   defp meant(head, nil) when is_map_key(@slips, head), do: nil
 

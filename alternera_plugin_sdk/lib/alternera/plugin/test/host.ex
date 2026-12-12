@@ -29,9 +29,10 @@ defmodule Alternera.Plugin.Test.Host do
   it, and a cache target to invalidate is `%{store: name, key: key}`.
   Credentials (`Plugin.Provisional.Credentials`) come from the function
   `Alternera.Plugin.Test.stub_authorization/1` set, and none apply
-  without one. The signed-in caller (`Plugin.Provisional.Identity`) is the
+  without one. The signed-in client (`Plugin.Provisional.Identity`) is the
   one `Alternera.Plugin.Test.sign_in/1` set, anonymous without one, and
-  a signed assertion is `test-assertion.` and its claims as `key=value` pairs.
+  a signed client identity token is `test-token.` and its claims as
+  `key=value` pairs.
   A response cache (`Plugin.Provisional.ResponseCache`) keys an entry by
   the request's method and URL, whatever its key says, looks up GET and HEAD
   only, and keeps what `Alternera.Plugin.Test.ResponseCacheFill`
@@ -418,10 +419,10 @@ defmodule Alternera.Plugin.Test.Host do
   def put_authorization_stub(stub) when is_function(stub, 3),
     do: Process.put({__MODULE__, :authorization}, stub)
 
-  # The caller `Plugin.Test.sign_in/1` set, its subject in `"sub"`.
+  # The client `Plugin.Test.sign_in/1` set, its subject in `"sub"`.
   @impl true
-  def caller_claims(_context, audience, lifetime_seconds) do
-    case Process.get({__MODULE__, :caller}) do
+  def client_claims(_context, audience, lifetime_seconds) do
+    case Process.get({__MODULE__, :client}) do
       nil ->
         :anonymous
 
@@ -431,14 +432,14 @@ defmodule Alternera.Plugin.Test.Host do
   end
 
   @impl true
-  def sign_caller(_context, claims) do
+  def sign_client_identity(_context, claims) do
     text = claims |> Enum.sort() |> Enum.map_join(";", fn {key, value} -> "#{key}=#{value}" end)
-    {:ok, "test-assertion." <> text}
+    {:ok, "test-token." <> text}
   end
 
   @doc false
-  def put_caller(subject) when is_binary(subject) or is_nil(subject),
-    do: Process.put({__MODULE__, :caller}, subject)
+  def put_client(subject) when is_binary(subject) or is_nil(subject),
+    do: Process.put({__MODULE__, :client}, subject)
 
   # The records `Plugin.Test.stub_resources/1` set in the calling process,
   # by resource name and key (the key as text, as the proxy compares it).

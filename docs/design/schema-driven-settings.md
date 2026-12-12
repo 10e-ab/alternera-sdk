@@ -220,7 +220,7 @@ the rest with `Settings.load/2`; `cast` itself ignores `on_refusal`.
 
 Numbers stored as text (0.10.1). The plugins' own `init/1` read a
 trimmed digit string as its number (Rate limit's `requests`,
-`per_seconds`, `burst`, Assert caller's `lifetime_seconds`, Fail's
+`per_seconds`, `burst`, Pass client identity's `lifetime_seconds`, Fail's
 `status`), and form posts store numbers as strings, so real settings hold
 `"5"` and `" 404"`. `cast` reads them the same way: an `:integer` takes
 an optional sign and digits, nothing else (not `"5s"`, `"5.0"`, `""`); a

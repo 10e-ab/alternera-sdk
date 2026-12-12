@@ -23,8 +23,8 @@ defmodule Alternera.Plugin.Variables do
   @doc """
   Resolves variable placeholders in strings with request data:
   `${client_ip}`, `${request_id}`, `${timestamp}`, `${method}` and
-  `${path}`; `${client_cert.<field>}` and `${caller.<field>}`, a field of
-  the verified client certificate or of the signed-in caller
+  `${path}`; `${client_cert.<field>}` and `${client.<field>}`, a field of
+  the verified client certificate or of the signed-in client
   (`request_fact/2`); `${path.<name>}`, the value the pipeline's path template
   matched for `{name}` (`data[:path_params]`, `Pipelines.PathParams`),
   percent-decoded, nothing for a name it did not match;
@@ -105,7 +105,7 @@ defmodule Alternera.Plugin.Variables do
     |> String.replace("${method}", fn _ -> request_fact(:method, data) end)
     |> String.replace("${path}", fn _ -> request_fact(:path, data) end)
     |> substitute_client_cert(data)
-    |> substitute_caller(data)
+    |> substitute_client(data)
     |> substitute_allowed_methods(data)
     |> substitute_path_params(data[:path_params])
     |> substitute_outputs_and_inputs(
@@ -138,18 +138,18 @@ defmodule Alternera.Plugin.Variables do
     end
   end
 
-  @caller_field ~r/\$\{caller\.([a-z_]{1,32})\}/
+  @client_field ~r/\$\{client\.([a-z_]{1,32})\}/
 
-  # `${caller.<field>}`: a field of the signed-in caller
-  # (`request_fact(:caller, …)`); nothing for an anonymous caller, nor for a
+  # `${client.<field>}`: a field of the signed-in client
+  # (`request_fact(:client, …)`); nothing for an anonymous client, nor for a
   # field it does not have. `groups` and `scopes` read as their names
   # joined with a comma, as a certificate's `sans` do.
-  defp substitute_caller(value, data) do
-    if String.contains?(value, "${caller.") do
-      caller = request_fact(:caller, data) || %{}
+  defp substitute_client(value, data) do
+    if String.contains?(value, "${client.") do
+      client = request_fact(:client, data) || %{}
 
-      Regex.replace(@caller_field, value, fn _whole, field ->
-        case Map.get(caller, field) do
+      Regex.replace(@client_field, value, fn _whole, field ->
+        case Map.get(client, field) do
           names when is_list(names) -> Enum.join(names, ",")
           nil -> ""
           text -> text
@@ -242,11 +242,11 @@ defmodule Alternera.Plugin.Variables do
   defp as_text({:ok, other}), do: Jason.encode!(other)
   defp as_text(:error), do: ""
 
-  @request_facts [:path, :method, :request_id, :timestamp, :client_ip, :client_cert, :caller]
+  @request_facts [:path, :method, :request_id, :timestamp, :client_ip, :client_cert, :client]
 
   @typedoc "A request fact `request_fact/2` reads."
   @type request_fact ::
-          :path | :method | :request_id | :timestamp | :client_ip | :client_cert | :caller
+          :path | :method | :request_id | :timestamp | :client_ip | :client_cert | :client
 
   @doc "The request facts, in the order a script's `req` lists them (`Plugins.Script`)."
   @spec request_facts() :: [request_fact()]
@@ -263,14 +263,15 @@ defmodule Alternera.Plugin.Variables do
   `generate_request_id/0`, `"GET"` or `"/"`. `:client_cert` is the
   verified client certificate's identity a reverse site asked for, a map
   of `subject`, `issuer`, `common_name`, `sans`, `serial`, `fingerprint`
-  and `not_after`, or `nil` without one. `:caller` is the caller the
+  and `not_after`, or `nil` without one. `:client` is the client the
   request signed in as, read from its `auth_info`, or `nil` for an
-  anonymous one: a map of `id` (the proxy user), `name`, `method` (how it
-  signed in: `api_key`, `jwt`, `client_certificate`, or the forward door's
-  method), `subject` and `issuer` (the token's, for a token caller), and
-  `groups` and `scopes` (lists), each left out when the caller has none,
-  and `key`, the caller's `caller_key/2`. A caller has signed in when it is a proxy user, at either door, or a
-  token caller mapped to none, as for a pipeline's access block
+  anonymous one: a map of `id` (the registered client's), `name`, `method`
+  (how it signed in: `api_key`, `jwt`, `client_certificate`, or the forward
+  door's method), `subject` and `issuer` (the token's, for a token
+  subject), and `groups` and `scopes` (lists), each left out when the
+  client has none, and `ref`, its `client_ref/2`. A request has signed in
+  when it is a registered client's, at either door, or carries a token
+  whose subject no client claims, as for a pipeline's access block
   (`Pipelines.Access`).
   """
   @spec request_fact(request_fact(), map() | nil) ::
@@ -281,56 +282,57 @@ defmodule Alternera.Plugin.Variables do
   def request_fact(:method, request), do: fact(request, :method) || "GET"
   def request_fact(:path, request), do: fact(request, :path) || "/"
   def request_fact(:client_cert, request), do: fact(request, :client_cert)
-  def request_fact(:caller, request), do: caller(fact(request, :auth_info))
+  def request_fact(:client, request), do: client(fact(request, :auth_info))
 
   defp fact(request, key) when is_map(request), do: Map.get(request, key)
   defp fact(nil, _key), do: nil
 
-  defp caller(%{} = auth_info) do
-    proxy_user_id = text(Map.get(auth_info, :proxy_user_id))
+  defp client(%{} = auth_info) do
+    client_id = text(Map.get(auth_info, :client_id))
     subject = if Map.get(auth_info, :method) == :jwt, do: text(Map.get(auth_info, :subject))
 
-    if proxy_user_id || subject do
+    if client_id || subject do
       %{
-        "id" => proxy_user_id,
+        "id" => client_id,
         "name" => text(Map.get(auth_info, :display_name)),
         "method" => text(Map.get(auth_info, :method)),
         "subject" => subject,
         "issuer" => subject && text(Map.get(auth_info, :token_iss)),
         "groups" => names(Map.get(auth_info, :groups)),
         "scopes" => names(Map.get(auth_info, :scopes)),
-        "key" => caller_key(auth_info, nil)
+        "ref" => client_ref(auth_info, nil)
       }
       |> Map.reject(fn {_key, value} -> value == nil end)
     end
   end
 
-  defp caller(_auth_info), do: nil
+  defp client(_auth_info), do: nil
 
   # A mapped subject is at most 500 characters; an unmapped one is the
   # issuer's, unchecked, so a longer one is keyed by its digest.
   @subject_key_cap 500
 
   @doc """
-  The key that names one caller, for what is counted per caller (a usage
-  plan) and for `${caller.key}`: `user:<proxy_user_id>` for a proxy user,
-  whichever credential it signed in with; `subject:<trusted_issuer_id>:<subject>`
-  for a token caller mapped to no proxy user, a subject over
+  The reference that names one client, for what is counted per client (a
+  usage plan) and for `${client.ref}`: `client:<client_id>` for a registered
+  client, whichever credential it signed in with;
+  `subject:<trusted_issuer_id>:<subject>` for a token whose subject no
+  client claims, a subject over
   #{@subject_key_cap} bytes replaced by `sha256:<hex>` of it; otherwise
   `address:<client_ip>`, from `client_ip` (text or an address tuple), or
-  `nil` without one. An internal replay (`method: "internal"`) has no key.
+  `nil` without one. An internal replay (`method: "internal"`) has none.
   """
-  @spec caller_key(map() | nil, String.t() | tuple() | nil) :: String.t() | nil
-  def caller_key(%{method: "internal"}, _client_ip), do: nil
+  @spec client_ref(map() | nil, String.t() | tuple() | nil) :: String.t() | nil
+  def client_ref(%{method: "internal"}, _client_ip), do: nil
 
-  def caller_key(%{proxy_user_id: id}, _client_ip) when is_binary(id) and id != "",
-    do: "user:" <> id
+  def client_ref(%{client_id: id}, _client_ip) when is_binary(id) and id != "",
+    do: "client:" <> id
 
-  def caller_key(%{method: :jwt, trusted_issuer_id: issuer_id, subject: subject}, _client_ip)
+  def client_ref(%{method: :jwt, trusted_issuer_id: issuer_id, subject: subject}, _client_ip)
       when is_binary(issuer_id) and is_binary(subject) and subject != "",
       do: "subject:" <> issuer_id <> ":" <> subject_key(subject)
 
-  def caller_key(_auth_info, client_ip), do: address_key(client_ip)
+  def client_ref(_auth_info, client_ip), do: address_key(client_ip)
 
   defp subject_key(subject) when byte_size(subject) <= @subject_key_cap, do: subject
 

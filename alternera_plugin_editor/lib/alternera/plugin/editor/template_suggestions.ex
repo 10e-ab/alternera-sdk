@@ -12,9 +12,9 @@ defmodule Alternera.Plugin.Editor.TemplateSuggestions do
   the variables its steps write (`:vars`,
   `${var.<name>}`) and its declared
   context names (`:context`, `${context.<name>}`), then the fields of
-  the signed-in caller (`${caller.<field>}`, `Plugin.Variables`), offered
-  everywhere since any pipeline may be reached by a caller who signed in
-  (a proxy user at either door, a token at a reverse site) and each reads
+  the signed-in client (`${client.<field>}`, `Plugin.Variables`), offered
+  everywhere since any pipeline may be reached by a client that signed in
+  (a registered client at either door, a token at a reverse site) and each reads
   as nothing for one who did not. The fields of the error being handled
   (`${error.<field>}`) come only when `name_hints` has `:error`, which the
   pipeline editor puts there for a step inside a Try's catch or On error,
@@ -39,16 +39,16 @@ defmodule Alternera.Plugin.Editor.TemplateSuggestions do
     {"allowed_methods", "The methods the request's path is answered with"}
   ]
 
-  # `${caller.<field>}`: the fields `Plugin.Variables` gives a caller.
-  @caller [
-    {"key", "The signed-in caller's key: user:<id> or subject:<issuer>:<subject>"},
-    {"id", "The signed-in caller's proxy user id"},
-    {"name", "The signed-in caller's display name"},
-    {"method", "How the caller signed in, such as api_key or jwt"},
-    {"subject", "The caller's token subject"},
-    {"issuer", "The caller's token issuer"},
-    {"groups", "The caller's groups, joined with a comma"},
-    {"scopes", "The caller's token scopes, joined with a comma"}
+  # `${client.<field>}`: the fields `Plugin.Variables` gives a client.
+  @client [
+    {"ref", "The signed-in client's reference: client:<id> or subject:<issuer>:<subject>"},
+    {"id", "The signed-in client's id"},
+    {"name", "The signed-in client's display name"},
+    {"method", "How the client signed in, such as api_key or jwt"},
+    {"subject", "The client's token subject"},
+    {"issuer", "The client's token issuer"},
+    {"groups", "The client's groups, joined with a comma"},
+    {"scopes", "The client's token scopes, joined with a comma"}
   ]
 
   # `${error.<field>}`, as `Plugin.Template`'s `error_fields` lists them;
@@ -83,7 +83,7 @@ defmodule Alternera.Plugin.Editor.TemplateSuggestions do
       Enum.map(names.(:path), &entry("path.#{&1}", "Parameter of the path template")) ++
       Enum.map(names.(:context), &entry("context.#{&1}", "Context value")) ++
       error(name_hints) ++
-      Enum.map(@caller, fn {field, description} -> entry("caller.#{field}", description) end)
+      Enum.map(@client, fn {field, description} -> entry("client.#{field}", description) end)
   end
 
   # The fields a json input's schema declares (`:input_fields`, `{path,

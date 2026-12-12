@@ -13,7 +13,7 @@ defmodule Alternera.Plugin.Host do
   response cache step's lookup, single flight and fill
   (`Plugin.Provisional.ResponseCache`) are the application's response
   cache. The credentials a request is
-  sent with (`Plugin.Provisional.Credentials`) and the signed-in caller an
+  sent with (`Plugin.Provisional.Credentials`) and the signed-in client an
   upstream is told of (`Plugin.Provisional.Identity`) are the
   application's. A step's settings checked against the
   flow (`Plugin.Provisional.Checks`) are checked with the application's own
@@ -119,7 +119,7 @@ defmodule Alternera.Plugin.Host do
               {:ok, %{value: String.t(), profile: String.t(), outbound_us: non_neg_integer()}}
               | {:error, String.t()}
               | {:error, String.t(), non_neg_integer()}
-  @callback caller_claims(map(), String.t(), pos_integer()) :: {:ok, map()} | :anonymous
+  @callback client_claims(map(), String.t(), pos_integer()) :: {:ok, map()} | :anonymous
   @callback response_cache_key_template(String.t()) :: term()
   @callback response_cache_look_up(map(), map(), map()) ::
               {:hit, map(), map()}
@@ -129,7 +129,7 @@ defmodule Alternera.Plugin.Host do
   @callback response_cache_keep(term(), map(), {non_neg_integer() | nil, term()}) ::
               {:keep, {module(), term()}, map()} | {:bypass, String.t(), map()}
   @callback response_cache_give_up(term()) :: :ok
-  @callback sign_caller(map(), map()) :: {:ok, String.t()} | {:error, String.t()}
+  @callback sign_client_identity(map(), map()) :: {:ok, String.t()} | {:error, String.t()}
   @callback write_yaml(map()) :: {:ok, String.t()} | {:error, String.t()}
   @callback plugin_file_put(String.t(), String.t(), binary(), map(), keyword()) ::
               {:ok, %{digest: String.t(), size: non_neg_integer(), new?: boolean()}}
