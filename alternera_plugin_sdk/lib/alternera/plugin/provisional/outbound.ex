@@ -14,8 +14,8 @@ defmodule Alternera.Plugin.Provisional.Outbound do
 
   A call is made as one of two things:
 
-    * `as: {:proxy_user, id}`, a proxy user of the tenant granted to
-      pipelines: the forward side's pipelines, mocks and spies for that user
+    * `as: {:client, id}`, a client of the tenant granted to
+      pipelines: the forward side's pipelines, mocks and spies for that client
       apply, as to a Request step's call;
     * `upstream: %{plugin: MyPlugin, protocol: :http1 | :http2, headers: [...]}`,
       the plugin's own processes under a host suffix it claims
@@ -27,7 +27,7 @@ defmodule Alternera.Plugin.Provisional.Outbound do
       leave beside it, and a framing or connection field (`host`,
       `content-length`, `transfer-encoding`, `connection`, `keep-alive`, `te`,
       `upgrade`) is refused. `MyPlugin` is the plugin whose step makes the
-      call: another plugin's names are refused. It acts as no proxy user.
+      call: another plugin's names are refused. It acts as no client.
 
   Other options: `timeout_ms` (default: the step's time left), `cap` (the
   most bytes of the response read, default `max_response_bytes/0`,
@@ -97,7 +97,7 @@ defmodule Alternera.Plugin.Provisional.Outbound do
 
   @typedoc """
   Why a call failed: `connection`, `timeout`, `tls`, `unavailable` (nothing
-  was sent), `not_found` (the proxy user is not granted), `invalid_request`
+  was sent), `not_found` (the client is not granted), `invalid_request`
   (the call itself is refused: a method, a header, a URL), `depth_exceeded`
   (calls nest too deep), `blocked` (the tenant's policy),
   `response_too_large` (the response was larger than the call's `cap`), or `throttled` or
@@ -130,7 +130,7 @@ defmodule Alternera.Plugin.Provisional.Outbound do
         }
 
   @type option ::
-          {:as, {:proxy_user, String.t()}}
+          {:as, {:client, String.t()}}
           | {:upstream, upstream()}
           | {:timeout_ms, pos_integer()}
           | {:cap, pos_integer() | :infinity}
@@ -252,7 +252,7 @@ defmodule Alternera.Plugin.Provisional.Outbound do
 
   defp check_opts!(opts) do
     case {Keyword.get(opts, :as), Keyword.get(opts, :upstream)} do
-      {{:proxy_user, id}, nil} when is_binary(id) ->
+      {{:client, id}, nil} when is_binary(id) ->
         opts
 
       {nil, %{plugin: plugin, protocol: protocol} = upstream}
@@ -265,7 +265,7 @@ defmodule Alternera.Plugin.Provisional.Outbound do
 
       _other ->
         raise ArgumentError,
-              "an outbound call takes one of as: {:proxy_user, id} and upstream: " <>
+              "an outbound call takes one of as: {:client, id} and upstream: " <>
                 "%{plugin: module, protocol: :http1 | :http2}"
     end
   end

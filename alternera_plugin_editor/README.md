@@ -6,8 +6,8 @@ pipeline editor, the props every step editor gets and `<.icon>`. It is apart
 from `alternera_plugin_sdk` so that the runtime SDK stays free of LiveView; a
 plugin that brings a step editor depends on both.
 
-    {:alternera_plugin_sdk, "~> 0.10.2"},
-    {:alternera_plugin_editor, "~> 0.10.0"}
+    {:alternera_plugin_sdk, "~> 0.10.3"},
+    {:alternera_plugin_editor, "~> 0.10.1"}
 
 A step editor is a LiveComponent, and the plugin's `editor/0` returns its
 module. The proxy's `mix alternera.plugin_assets` adds a plugin package's

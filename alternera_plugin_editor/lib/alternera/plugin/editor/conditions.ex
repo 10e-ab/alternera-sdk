@@ -6,7 +6,7 @@ defmodule Alternera.Plugin.Editor.Conditions do
 
   Conditions are the proxy's: their types, operators and fields are what its
   matcher evaluates, and the rows draw masked values, the steps before this
-  one and the proxy user select. So the editor package draws them through
+  one and the client select. So the editor package draws them through
   the host's condition editor, named by `config :alternera_plugin_editor,
   :conditions, Module` (the proxy names
   `AlterneraWeb.Components.ConditionEditor`), whose `picker/1`,

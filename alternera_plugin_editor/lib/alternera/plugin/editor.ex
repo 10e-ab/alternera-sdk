@@ -82,9 +82,9 @@ defmodule Alternera.Plugin.Editor do
       none). A step without an id or without outputs is left out.
     * `step_id`: this step's own id, nil before it has one (Script lists its
       named values as `steps.<id>.outputs.<name>`).
-    * `editing_in`: who else is in this step's settings, as `%{node, clients}`:
+    * `editing_in`: who else is in this step's settings, as `%{node, participants}`:
       the step's id in the editing session, nil before it has one, and the
-      other clients, `[]` without any. Pass it to `section_toggle/1`'s
+      other participants, `[]` without any. Pass it to `section_toggle/1`'s
       `editing` and the host draws them on the Configuration line; for an
       editor without one the step card shows them above it.
 
@@ -121,7 +121,7 @@ defmodule Alternera.Plugin.Editor do
       editor's targets.
     * `calls_back`: a `MapSet` of the ids of those that call this pipeline
       back, directly or through others. A Call step naming one closes a cycle.
-    * `granted_proxy_users`: the tenant's active proxy users granted to
+    * `granted_clients`: the tenant's active clients granted to
       pipelines, records with at least `id` and `display_name`, read once when
       the pipeline editor mounts. The Request editor's picker.
     * `cache_ids`: the ids of the pipeline's caches, as they are or will be on
@@ -219,7 +219,7 @@ defmodule Alternera.Plugin.Editor do
 
   @props ~w(id prefix node_key plugin section settings errors tenant_id read_only
             json_paths name_hints played_header_names step_input? input_as_recorded?
-            starter pipelines pipeline_id calls_back exchange_id granted_proxy_users
+            starter pipelines pipeline_id calls_back exchange_id granted_clients
             editing_in steps_before step_id cache_ids store_names current_user_id api_definitions
             shared_names configured pair setting_errors plugin_module notify)a
 

@@ -171,12 +171,12 @@ defmodule Alternera.Plugin.Test do
   end
 
   @doc """
-  Signs `subject` in as the exchange's caller in the calling process, for
+  Signs `subject` in as the exchange's client in the calling process, for
   `Plugin.Provisional.Identity`; `nil` signs it out (anonymous, the default).
   """
   @spec sign_in(String.t() | nil) :: :ok
   def sign_in(subject) when is_binary(subject) or is_nil(subject) do
-    TestHost.put_caller(subject)
+    TestHost.put_client(subject)
     :ok
   end
 
@@ -244,8 +244,8 @@ defmodule Alternera.Plugin.Test do
 
   @doc """
   A context like the one the proxy opens a message source with
-  (`t:Alternera.Plugin.Provisional.Source.context/0`): a nil tenant, a
-  proxy user's id, the `reveal: true` keys of `source` (a source module, or
+  (`t:Alternera.Plugin.Provisional.Source.context/0`): a nil tenant, the
+  id of a client it runs as, the `reveal: true` keys of `source` (a source module, or
   nil for none) and 10 000 ms; `overrides` are merged on top. Put the
   secrets a source reveals under `:test_secrets`, as for a step.
   """
@@ -257,7 +257,7 @@ defmodule Alternera.Plugin.Test do
     Map.merge(
       %{
         tenant_id: nil,
-        proxy_user_id: "0192f0c4-0000-7000-8000-000000000001",
+        as_client_id: "0192f0c4-0000-7000-8000-000000000001",
         reveal_keys: reveal_keys,
         time_left_ms: 10_000
       },

@@ -57,7 +57,7 @@ defmodule Alternera.Plugin.Editor.SuggestInput do
   the label (default: the value) is shown, with the description on a line
   under it. A `search` text is matched too, after the value: an entry
   whose value is a generated name is found by the name people know it by
-  (a proxy user by its display name). In `"template"` mode an entry with `literal: true` is written
+  (a client by its display name). In `"template"` mode an entry with `literal: true` is written
   as its value, not as a `${value}` reference.
   The inner block renders inside the wrapper, after the input.
 
@@ -377,7 +377,7 @@ defmodule Alternera.Plugin.Editor.SuggestInput do
             if (query === null) return;
             if (lower === query && !this.reference()) return;
             if (taken.has(lower)) return;
-            // An entry found by other words too (a proxy user's display name
+            // An entry found by other words too (a client's display name
             // beside its generated username) ranks after every match of its
             // value, and is shown unmarked.
             const match =

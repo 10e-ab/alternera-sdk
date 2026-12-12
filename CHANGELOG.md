@@ -4,7 +4,57 @@ Every change to a contract in this repository gets a line here, by package.
 A change to a `Provisional` module needs a line but no new major (see "What
 is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
 
-## 0.10.2 (unreleased)
+## 0.10.3 (2026-12-12)
+
+The registered party that calls through Alternera is a **client** (was
+"proxy user"), and the request's sender is the client too (was "caller").
+No old name is kept: Alternera must take this release and its own rename
+together, and so must a plugin that makes outbound calls or is a message
+source. A host that still gives `auth_info` a `:proxy_user_id` is not
+refused: its clients read as anonymous, and their reference is their
+address.
+
+### alternera_plugin_sdk
+
+Changed (breaking):
+
+- `Alternera.Plugin.Variables`: `${caller.<field>}` is `${client.<field>}`
+  and `${caller.key}` is `${client.ref}`; `request_fact(:caller, …)` is
+  `request_fact(:client, …)`, its map's `"key"` is `"ref"`;
+  `caller_key/2` is `client_ref/2`, and a registered client's reference
+  reads `client:<id>` (was `user:<id>`). `auth_info` is read by
+  `:client_id` (was `:proxy_user_id`).
+- `Alternera.Plugin.Template`: the namespace `caller` is `client`;
+  `check/1` answers a `${caller.<field>}` with the `${client.<field>}` it
+  meant.
+- `Alternera.Plugin.Host`: the callbacks `caller_claims/3` and
+  `sign_caller/2` are `client_claims/3` and `sign_client_identity/2`.
+- `Alternera.Plugin.Provisional.Identity`: `caller/3` is `client/3`.
+- `Alternera.Plugin.Provisional.Outbound`: `as: {:proxy_user, id}` is
+  `as: {:client, id}`.
+- `Alternera.Plugin.Provisional.Source`: the context's `proxy_user_id` is
+  `as_client_id`; `Plugin.Test.source_context/2` gives it.
+- `Alternera.Plugin.Test.Host`: `put_caller/1` is `put_client/1`, and the
+  stub client identity token starts with `test-token.` (was
+  `test-assertion.`).
+
+### alternera_plugin_editor (0.10.1)
+
+Changed (breaking):
+
+- The editor assign `granted_proxy_users` is `granted_clients`.
+- `TemplateSuggestions` offers `client.<field>` (with `client.ref`) in
+  place of `caller.<field>`.
+- The `editing_in` assign is `%{node, participants}` (was `%{node,
+  clients}`): who else is in a step's settings is a participant of the
+  editing session. An editor passes it on unread.
+
+### alternera_ui_kit (0.10.1)
+
+No change: released so that `alternera_plugin_editor` 0.10.1, which
+requires its siblings at its own version, resolves.
+
+## 0.10.2 (2026-12-11)
 
 ### alternera_plugin_sdk
 

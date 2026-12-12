@@ -230,7 +230,7 @@ defmodule Alternera.Plugin.SettingsCastTest do
           configurable: false,
           description: "D."
         },
-        %{key: "proxy_user_id", type: :string, required: false, description: "U."},
+        %{key: "as_client_id", type: :string, required: false, description: "U."},
         %{
           key: "properties",
           type: :list,
@@ -621,7 +621,7 @@ defmodule Alternera.Plugin.SettingsCastTest do
         "operation" => "publish",
         "direction" => "request",
         "destination" => "orders",
-        "proxy_user_id" => "0192f0c4-0000-7000-8000-000000000001",
+        "as_client_id" => "0192f0c4-0000-7000-8000-000000000001",
         "properties" => [
           %{"name" => String.duplicate("n", 300), "value" => "${method}"},
           %{"name" => "origin", "value" => "${path}"}

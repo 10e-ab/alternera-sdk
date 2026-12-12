@@ -46,10 +46,10 @@ defmodule Alternera.Plugin.Provisional.Source do
   ## The context
 
   `open/2` gets the context the source makes its calls with: the tenant,
-  the proxy user the trigger runs as, the keys it may reveal. A source
+  the client the trigger runs as, the keys it may reveal. A source
   makes each HTTP call through `Alternera.Plugin.Provisional.Outbound.call/3`
-  with `call_context/2` of that context and the call's time, as the proxy
-  user (`as: {:proxy_user, context.proxy_user_id}`), so the forward side's
+  with `call_context/2` of that context and the call's time, as that
+  client (`as: {:client, context.as_client_id}`), so the forward side's
   pipelines, the SSRF guard and the tenant's outbound settings apply to it.
 
   ## Recording a source's calls
@@ -141,7 +141,7 @@ defmodule Alternera.Plugin.Provisional.Source do
         }
 
   @typedoc """
-  What a source makes its calls with: `tenant_id`, `proxy_user_id` (whom
+  What a source makes its calls with: `tenant_id`, `as_client_id` (whom
   its calls are made as), `reveal_keys` (the `reveal: true` fields of
   `source_schema/0`) and, from the host, whatever it needs to make them,
   among it `max_messages`, the most messages the trigger's runner holds at
@@ -151,7 +151,7 @@ defmodule Alternera.Plugin.Provisional.Source do
   """
   @type context :: %{
           required(:tenant_id) => String.t() | nil,
-          required(:proxy_user_id) => String.t() | nil,
+          required(:as_client_id) => String.t() | nil,
           required(:reveal_keys) => [String.t()],
           optional(atom()) => term()
         }
