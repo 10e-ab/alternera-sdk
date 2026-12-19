@@ -58,10 +58,12 @@ defmodule Alternera.Plugin.Variables do
   `data[:pipeline_input]` (`Pipelines.CallInputs`), with an optional path
   after it, read the same way, and `${context.<name>}`, a context value
   the pipeline sees (spec 063), from `data[:pipeline_context]`, likewise;
-  these substituted last, so no other
-  placeholder's value is read as one. A value without `${` or `{{` is returned as it
-  came: most rewritten header values are literals, and the replacement
-  passes cost more than the rest of a header rewrite together.
+  likewise. Every placeholder is found in the template as it was written
+  and replaced in one pass: a value put in is never read again, so a
+  request path, a header a step copied into a variable or an upstream's
+  error text that holds `${steps.token.body}` comes out as that text, not
+  as what it names. A value without `${` or `{{` is returned as it came:
+  most rewritten header values are literals.
 
   `{{NAME}}` and `{{secret.NAME}}` are tenant variables
   (`Pipelines.TenantVars`), checked against `data[:tenant_vars]`: a plain
@@ -95,146 +97,138 @@ defmodule Alternera.Plugin.Variables do
     end
   end
 
+  # One pattern for every placeholder, so a template is scanned once and
+  # a value put in is never scanned again (a client's path holding
+  # `${steps.token.body}` stays that text). Text that only looks like one
+  # (`${unknown}`, `${var.}`) is left as it is.
+  @placeholder ~r/\$\{(?:var\.[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.[^}]*)?|error\.(?:type|message|step_id|status|target|attempt|outputs\.[A-Za-z0-9_][A-Za-z0-9_.-]{0,319}|(?:step|request|response|cause|answer)(?:\.[^}]*)?)|client_ip|request_id|timestamp|method|path(?:\.[A-Za-z_][A-Za-z0-9_]{0,63})?|client_cert\.[a-z_]{1,32}|client\.[a-z_]{1,32}|allowed_methods|steps\.[A-Za-z0-9][A-Za-z0-9_-]*\.[A-Za-z_][A-Za-z0-9_]*(?:\.[^}]*)?|(?:input|context)\.[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.[^}]*)?)\}/
+
+  @error_fields ~w(type message step_id status target attempt)
+  @step_output StepOutputs.template()
+
   defp substitute_variables(value, data) do
-    value
-    |> substitute_exchange_variables(data[:pipeline_vars])
-    |> substitute_error_fields(data[:pipeline_error])
-    |> String.replace("${client_ip}", fn _ -> request_fact(:client_ip, data) end)
-    |> String.replace("${request_id}", fn _ -> request_fact(:request_id, data) end)
-    |> String.replace("${timestamp}", fn _ -> to_string(request_fact(:timestamp, data)) end)
-    |> String.replace("${method}", fn _ -> request_fact(:method, data) end)
-    |> String.replace("${path}", fn _ -> request_fact(:path, data) end)
-    |> substitute_client_cert(data)
-    |> substitute_client(data)
-    |> substitute_allowed_methods(data)
-    |> substitute_path_params(data[:path_params])
-    |> substitute_outputs_and_inputs(
-      data[:pipeline_steps],
-      data[:pipeline_input],
-      data[:pipeline_context]
-    )
+    # Computed once however often the template names it: the scan matches
+    # the tenant's pipelines again.
+    data =
+      if String.contains?(value, "${allowed_methods}"),
+        do: Map.put(data, :__allowed_methods__, Host.allowed_methods(data)),
+        else: data
+
+    Regex.replace(@placeholder, value, fn "${" <> rest ->
+      placeholder(binary_part(rest, 0, byte_size(rest) - 1), data)
+    end)
   end
 
-  @client_cert_field ~r/\$\{client_cert\.([a-z_]{1,32})\}/
+  defp placeholder("var." <> spec, data) do
+    {name, path} = name_and_path(spec)
+
+    case exchange_variable(data[:pipeline_vars], name, path) do
+      nil -> ""
+      text when is_binary(text) -> text
+      other -> Jason.encode!(other)
+    end
+  end
+
+  defp placeholder("error." <> spec, data), do: error_placeholder(spec, data[:pipeline_error])
+  defp placeholder("client_ip", data), do: request_fact(:client_ip, data)
+  defp placeholder("request_id", data), do: request_fact(:request_id, data)
+  defp placeholder("timestamp", data), do: to_string(request_fact(:timestamp, data))
+  defp placeholder("method", data), do: request_fact(:method, data)
+  defp placeholder("path", data), do: request_fact(:path, data)
+
+  # `${path.<name>}`: a value the pipeline's path template matched
+  # (`Pipelines.PathParams`, the request's `:path_params`), decoded;
+  # nothing for a name it did not match, as for a variable no step set.
+  defp placeholder("path." <> name, data), do: Map.get(data[:path_params] || %{}, name) || ""
 
   # `${client_cert.<field>}`: a field of the verified client certificate a
   # reverse site asked for (`request_fact(:client_cert, …)`); nothing
   # without one, or for a field it does not have. `sans` reads as its
   # names joined with a comma.
-  defp substitute_client_cert(value, data) do
-    if String.contains?(value, "${client_cert.") do
-      cert = request_fact(:client_cert, data) || %{}
+  defp placeholder("client_cert." <> field, data) do
+    cert = request_fact(:client_cert, data) || %{}
 
-      Regex.replace(@client_cert_field, value, fn _whole, field ->
-        case Enum.find(cert, fn {key, _} -> to_string(key) == field end) do
-          {_key, names} when is_list(names) -> Enum.join(names, ",")
-          {_key, nil} -> ""
-          {_key, text} -> to_string(text)
-          nil -> ""
-        end
-      end)
-    else
-      value
+    case Enum.find(cert, fn {key, _} -> to_string(key) == field end) do
+      {_key, names} when is_list(names) -> Enum.join(names, ",")
+      {_key, nil} -> ""
+      {_key, text} -> to_string(text)
+      nil -> ""
     end
   end
-
-  @client_field ~r/\$\{client\.([a-z_]{1,32})\}/
 
   # `${client.<field>}`: a field of the signed-in client
   # (`request_fact(:client, …)`); nothing for an anonymous client, nor for a
   # field it does not have. `groups` and `scopes` read as their names
   # joined with a comma, as a certificate's `sans` do.
-  defp substitute_client(value, data) do
-    if String.contains?(value, "${client.") do
-      client = request_fact(:client, data) || %{}
+  defp placeholder("client." <> field, data) do
+    case Map.get(request_fact(:client, data) || %{}, field) do
+      names when is_list(names) -> Enum.join(names, ",")
+      nil -> ""
+      text -> text
+    end
+  end
 
-      Regex.replace(@client_field, value, fn _whole, field ->
-        case Map.get(client, field) do
-          names when is_list(names) -> Enum.join(names, ",")
+  defp placeholder("allowed_methods", data), do: data[:__allowed_methods__]
+
+  # An earlier step's output (`Plugin.StepOutputs`), read as a variable
+  # is: a string as it is, any other value as JSON, nothing when missing.
+  defp placeholder("steps." <> _spec = spec, data) do
+    [_whole, id, output | rest] = Regex.run(@step_output, "${" <> spec <> "}")
+    segments = JsonPath.segments(List.first(rest, ""))
+    StepOutputs.fetch(data[:pipeline_steps], {id, output}, segments) |> as_text()
+  end
+
+  # `${input.<name>}`, an input of the call the pipeline runs in or an
+  # inner parameter (`Pipelines.CallInputs`), and `${context.<name>}`
+  # (spec 063), each with an optional path.
+  defp placeholder("input." <> spec, data), do: input(data[:pipeline_input], spec)
+  defp placeholder("context." <> spec, data), do: input(data[:pipeline_context], spec)
+
+  defp input(source, spec) do
+    {name, path} = name_and_path(spec)
+    Input.fetch(source, name, JsonPath.segments(path)) |> as_text()
+  end
+
+  # A name holds no dot, so the first dot starts the path.
+  defp name_and_path(spec) do
+    case :binary.split(spec, ".") do
+      [name] -> {name, ""}
+      [name, path] -> {name, path}
+    end
+  end
+
+  defp error_placeholder(spec, error) do
+    fields = error_fields(error)
+
+    case spec do
+      name when name in @error_fields ->
+        case Map.get(fields, name) do
           nil -> ""
-          text -> text
+          text -> to_string(text)
         end
-      end)
-    else
-      value
+
+      # A selected value reads as a variable does: a string as it is, any
+      # other JSON value as JSON text, nothing when absent.
+      "outputs." <> name ->
+        outputs = Map.get(fields, "outputs")
+
+        case if(is_map(outputs), do: Map.get(outputs, name)) do
+          nil -> ""
+          text when is_binary(text) -> text
+          other -> Jason.encode!(other)
+        end
+
+      # The failed step and its call, whole or at a path inside, read as a
+      # variable with a path is.
+      detail ->
+        {name, path} = name_and_path(detail)
+
+        case exchange_variable(fields, name, path) do
+          nil -> ""
+          text when is_binary(text) -> text
+          other -> error_detail_json(other)
+        end
     end
-  end
-
-  @path_param ~r/\$\{path\.([A-Za-z_][A-Za-z0-9_]{0,63})\}/
-
-  # `${path.<name>}`: a value the pipeline's path template matched
-  # (`Pipelines.PathParams`, the request's `:path_params`), decoded;
-  # nothing for a name it did not match, as for a variable no step set.
-  defp substitute_path_params(value, params) do
-    if String.contains?(value, "${path.") do
-      Regex.replace(@path_param, value, fn _whole, name ->
-        Map.get(params || %{}, name) || ""
-      end)
-    else
-      value
-    end
-  end
-
-  # Computed only for a template that names it, and once however often it
-  # does: the scan matches the tenant's pipelines again.
-  defp substitute_allowed_methods(value, data) do
-    if String.contains?(value, "${allowed_methods}") do
-      String.replace(value, "${allowed_methods}", Host.allowed_methods(data))
-    else
-      value
-    end
-  end
-
-  @step_output StepOutputs.template()
-
-  # `${input.<name>}` and `${context.<name>}` (spec 063), with an optional path.
-  @input ~r/\$\{(input|context)\.([A-Za-z_][A-Za-z0-9_]{0,63})(?:\.([^}]*))?\}/
-
-  # An earlier step's output (`Plugin.StepOutputs`) and an input of the
-  # call the pipeline runs in or an inner parameter
-  # (`Pipelines.CallInputs`), read as a variable is: a string as it is,
-  # any other value as JSON, nothing when missing. All in one pass, so no
-  # value is read as another's template.
-  defp substitute_outputs_and_inputs(value, steps, inputs, context) do
-    steps? = String.contains?(value, "${steps.")
-    late? = String.contains?(value, "${input.") or String.contains?(value, "${context.")
-
-    case {steps?, late?} do
-      {false, false} ->
-        value
-
-      {true, false} ->
-        substitute_step_outputs(value, steps)
-
-      {false, true} ->
-        substitute_inputs(value, inputs, context)
-
-      {true, true} ->
-        # Split on the inputs and substitute the steps in the text
-        # between. The parts alternate: text, a placeholder, …
-        Regex.split(@input, value, include_captures: true)
-        |> Enum.with_index()
-        |> Enum.map_join(fn
-          {placeholder, index} when rem(index, 2) == 1 ->
-            substitute_inputs(placeholder, inputs, context)
-
-          {text, _index} ->
-            substitute_step_outputs(text, steps)
-        end)
-    end
-  end
-
-  defp substitute_step_outputs(value, steps) do
-    Regex.replace(@step_output, value, fn _whole, id, output, rest ->
-      StepOutputs.fetch(steps, {id, output}, JsonPath.segments(rest)) |> as_text()
-    end)
-  end
-
-  defp substitute_inputs(value, inputs, context) do
-    Regex.replace(@input, value, fn _whole, namespace, name, rest ->
-      source = if namespace == "context", do: context, else: inputs
-      Input.fetch(source, name, JsonPath.segments(rest)) |> as_text()
-    end)
   end
 
   defp as_text({:ok, nil}), do: ""
@@ -360,59 +354,6 @@ defmodule Alternera.Plugin.Variables do
   defp names([_ | _] = list), do: Enum.filter(list, &is_binary/1)
   defp names(_value), do: nil
 
-  # A variable's name, then an optional path after a dot (a name holds no
-  # dot, so the first dot starts the path).
-  @exchange_variable ~r/\$\{var\.([A-Za-z_][A-Za-z0-9_]{0,63})(?:\.([^}]*))?\}/
-  @error_field ~r/\$\{error\.(type|message|step_id|status|target|attempt)\}/
-  @error_output ~r/\$\{error\.outputs\.([A-Za-z0-9_][A-Za-z0-9_.-]{0,319})\}/
-  @error_detail ~r/\$\{error\.(step|request|response|cause|answer)(?:\.([^}]*))?\}/
-
-  defp substitute_error_fields(value, error) do
-    if String.contains?(value, "${error.") do
-      fields = error_fields(error)
-
-      value
-      |> substitute_error_field(fields)
-      |> substitute_error_output(Map.get(fields, "outputs"))
-      |> substitute_error_detail(fields)
-    else
-      value
-    end
-  end
-
-  defp substitute_error_field(value, fields) do
-    Regex.replace(@error_field, value, fn _whole, name ->
-      case Map.get(fields, name) do
-        nil -> ""
-        text -> to_string(text)
-      end
-    end)
-  end
-
-  # A selected value reads as a variable does: a string as it is, any
-  # other JSON value as JSON text, nothing when absent.
-  defp substitute_error_output(value, outputs) do
-    Regex.replace(@error_output, value, fn _whole, name ->
-      case if(is_map(outputs), do: Map.get(outputs, name)) do
-        nil -> ""
-        text when is_binary(text) -> text
-        other -> Jason.encode!(other)
-      end
-    end)
-  end
-
-  # The failed step and its call, whole or at a path inside, read as a
-  # variable with a path is.
-  defp substitute_error_detail(value, fields) do
-    Regex.replace(@error_detail, value, fn _whole, name, path ->
-      case exchange_variable(fields, name, path) do
-        nil -> ""
-        text when is_binary(text) -> text
-        other -> error_detail_json(other)
-      end
-    end)
-  end
-
   # Resolved while a failure is answered, so it never raises: a term JSON
   # cannot encode reads as its inspection.
   defp error_detail_json(value) do
@@ -450,20 +391,6 @@ defmodule Alternera.Plugin.Variables do
       found
     else
       :error -> nil
-    end
-  end
-
-  defp substitute_exchange_variables(value, vars) do
-    if String.contains?(value, "${var.") do
-      Regex.replace(@exchange_variable, value, fn _whole, name, path ->
-        case exchange_variable(vars, name, path) do
-          nil -> ""
-          text when is_binary(text) -> text
-          other -> Jason.encode!(other)
-        end
-      end)
-    else
-      value
     end
   end
 end

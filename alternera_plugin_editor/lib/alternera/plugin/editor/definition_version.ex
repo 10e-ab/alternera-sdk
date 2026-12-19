@@ -92,8 +92,7 @@ defmodule Alternera.Plugin.Editor.DefinitionVersion do
           href={@definition.href}
           data-workbench-open={@definition[:open_key]}
           class="text-blue-600 hover:underline dark:text-blue-400"
-        >Open {@definition.name}</a>
-        to make one on its Releases tab.
+        >Open {@definition.name}</a> to make one on its Releases tab.
       <% else %>
         Its Releases tab makes one.
       <% end %>

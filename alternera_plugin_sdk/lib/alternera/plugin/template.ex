@@ -84,7 +84,10 @@ defmodule Alternera.Plugin.Template do
   template resolves, with the reference it most likely meant when there is
   one. A reference is judged by its name or namespace; of `${error.…}` by
   its field too, since the other namespaces take names only the pipeline
-  knows. A `{{…}}` tenant variable is not looked at: it is checked where it
+  knows. A reference built from another (`${steps.${var.which}.body}`) is
+  refused: every placeholder is filled in one pass over the template as
+  written (`Plugin.Variables`), so the outer one would come out as text. A
+  `{{…}}` tenant variable is not looked at: it is checked where it
   resolves.
   """
   @spec check(String.t()) :: :ok | {:error, String.t()}
@@ -96,7 +99,7 @@ defmodule Alternera.Plugin.Template do
       _found ->
         @reference
         |> Regex.scan(text, capture: :all_but_first)
-        |> Enum.find_value(:ok, fn [inner] -> unknown(inner) end)
+        |> Enum.find_value(:ok, fn [inner] -> nested(inner) || unknown(inner) end)
     end
   end
 
@@ -112,6 +115,14 @@ defmodule Alternera.Plugin.Template do
           error_fields: [String.t()]
         }
   def vocabulary, do: %{facts: @facts, namespaces: @namespaces, error_fields: @error_fields}
+
+  defp nested(inner) do
+    if String.contains?(inner, "${") do
+      {:error,
+       "${#{inner}} builds a reference from another: a template fills each " <>
+         "reference once, so write the reference out, or choose it in a Script step"}
+    end
+  end
 
   defp unknown(inner) do
     {head, rest} =
