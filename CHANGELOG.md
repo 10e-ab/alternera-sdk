@@ -4,6 +4,32 @@ Every change to a contract in this repository gets a line here, by package.
 A change to a `Provisional` module needs a line but no new major (see "What
 is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
 
+## 0.10.4 (2026-12-19)
+
+### alternera_plugin_sdk
+
+Fixed:
+
+- `Alternera.Plugin.Variables`: `resolve/2` replaces every `${…}`
+  placeholder in one pass over the template as written. It used to replace
+  them one kind after another, so a value put in early (a request path, a
+  path parameter, a variable a step copied from a header, an error's
+  message or response, a client's name) was read again by the later
+  kinds: a client sending `/${steps.token.body}` to a template holding
+  `${path}` got the step's output back. Every value now comes out as it
+  is. Text that only looks like a placeholder is left as before. A
+  reference built from another (`${steps.${var.which}.body}`), which the
+  passes happened to fill, now comes out as text with the inner one
+  filled.
+- `Alternera.Plugin.Template`: `check/1` refuses a reference built from
+  another, so a step that writes one is told when it is saved.
+- `Alternera.Plugin.Provisional.JsonSchema`: a draft 4 or 6 schema
+  (read by `JsonXema`) refuses a value on which one of its patterns
+  backtracks past `JSV`'s budget, with `backtracks too far to check
+  against <pattern>` at the text's path. `JsonXema` read such a match as
+  no match, so a pattern under `not`, or a `patternProperties` member,
+  let a value through that the schema was written to refuse.
+
 ## 0.10.3 (2026-12-12)
 
 The registered party that calls through Alternera is a **client** (was

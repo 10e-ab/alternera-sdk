@@ -19,7 +19,10 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
   * 2019-09 is read as 2020-12 (`JSV` has no 2019-09; the two differ in
     `$recursiveRef`, which few schemas use), an embedded resource's
     `$schema` as well as the root's;
-  * drafts 4 and 6 are read by `JsonXema`, as they were before `JSV`;
+  * drafts 4 and 6 are read by `JsonXema`, as they were before `JSV`; a
+    value holding a text or member name on which one of the schema's
+    patterns backtracks past `JSV`'s budget is refused, wherever the
+    pattern applies, since `JsonXema` would read the match as none;
   * any other `$schema` is refused.
 
   A known `format` is asserted (`email`, `date-time`, `uuid`, `uri` and the
@@ -253,7 +256,7 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
       {:error, reason} ->
         raise ArgumentError, "the schema is not valid: #{reason}"
 
-      {:ok, {:xema, _xema}} ->
+      {:ok, {:xema, _xema, _patterns}} ->
         :whole
 
       {:ok, {:jsv, _root}} ->
@@ -518,15 +521,107 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
     end
   end
 
-  defp check_value({:xema, xema}, value) do
-    case JsonXema.validate(xema, value) do
-      :ok ->
-        :ok
+  defp check_value({:xema, xema, patterns}, value) do
+    with :ok <- patterns_decidable(patterns, value, []) do
+      case JsonXema.validate(xema, value) do
+        :ok ->
+          :ok
 
-      {:error, %JsonXema.ValidationError{reason: reason}} ->
-        {:error, sorted(xema_walk(reason, []))}
+        {:error, %JsonXema.ValidationError{reason: reason}} ->
+          {:error, sorted(xema_walk(reason, []))}
+      end
     end
   end
+
+  # `JsonXema` matches `pattern`, `patternProperties` and `propertyNames`
+  # with `Regex.match?/2`, which reads a match that ran out of backtracking
+  # as no match: under `not`, or for a member `patternProperties` would
+  # have checked, the value would pass. So every pattern of the schema is
+  # first tried, with `JSV`'s budget (linear in the text's size), on every
+  # text and member name in the value, and one it cannot decide refuses the
+  # value. A pattern that backtracks that far on any of them refuses it,
+  # even where the schema would not have applied it.
+  defp patterns_decidable([], _value, _path), do: :ok
+
+  defp patterns_decidable(patterns, text, path) when is_binary(text) do
+    case Enum.find(patterns, &(not decidable?(&1, text))) do
+      nil ->
+        :ok
+
+      {source, _pattern} ->
+        {:error,
+         [%{path: path_text(path), message: "backtracks too far to check against #{source}"}]}
+    end
+  end
+
+  defp patterns_decidable(patterns, map, path) when is_map(map) do
+    Enum.reduce_while(map, :ok, fn {name, member}, :ok ->
+      member_path = path ++ [to_string(name)]
+
+      with :ok <- patterns_decidable(patterns, to_string(name), member_path),
+           :ok <- patterns_decidable(patterns, member, member_path) do
+        {:cont, :ok}
+      else
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp patterns_decidable(patterns, list, path) when is_list(list) do
+    list
+    |> Enum.with_index()
+    |> Enum.reduce_while(:ok, fn {item, index}, :ok ->
+      case patterns_decidable(patterns, item, path ++ [index]) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  defp patterns_decidable(_patterns, _other, _path), do: :ok
+
+  # `JSV.Helpers.RegexExt`'s budget: a match normally takes about 3 steps a
+  # byte; a catastrophic pattern needs exponentially many.
+  @base_match_limit 10_000
+  @match_limit_per_byte 50
+  @max_match_limit 10_000_000
+
+  defp decidable?({_source, re_pattern}, text) do
+    limit = min(@max_match_limit, @base_match_limit + @match_limit_per_byte * byte_size(text))
+
+    options = [
+      {:match_limit, limit},
+      {:match_limit_recursion, limit},
+      {:capture, :none},
+      :report_errors
+    ]
+
+    case :re.run(text, re_pattern, options) do
+      {:error, reason} when reason in [:match_limit, :match_limit_recursion] -> false
+      _decided -> true
+    end
+  end
+
+  # A pattern compiled into a module or exported (OTP 28 and later) is
+  # imported once, here, rather than on every match.
+  defp runnable(%Regex{re_pattern: {:re_exported_pattern, _, _, _, _} = exported}),
+    do: :re.import(exported)
+
+  defp runnable(%Regex{re_pattern: re_pattern}), do: re_pattern
+
+  # Every pattern the built schema holds, wherever it sits, by its source.
+  defp regexes(%Regex{} = regex, acc), do: Map.put_new(acc, regex.source, regex)
+  defp regexes(%{__struct__: _} = struct, acc), do: struct |> Map.from_struct() |> regexes(acc)
+
+  defp regexes(map, acc) when is_map(map),
+    do: Enum.reduce(map, acc, fn {key, value}, acc -> regexes(value, regexes(key, acc)) end)
+
+  defp regexes(list, acc) when is_list(list), do: Enum.reduce(list, acc, &regexes/2)
+
+  defp regexes(tuple, acc) when is_tuple(tuple),
+    do: tuple |> Tuple.to_list() |> regexes(acc)
+
+  defp regexes(_other, acc), do: acc
 
   # The key is the schema as given, so two tenants with the same schema
   # share its build and a tenant's schema never reaches another's. A schema
@@ -579,7 +674,12 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
   end
 
   defp build_xema(schema) do
-    {:ok, {:xema, JsonXema.new(schema)}}
+    xema = JsonXema.new(schema)
+
+    patterns =
+      xema |> regexes(%{}) |> Enum.map(fn {source, regex} -> {source, runnable(regex)} end)
+
+    {:ok, {:xema, xema, patterns}}
   rescue
     error -> {:error, build_error(error)}
   end
