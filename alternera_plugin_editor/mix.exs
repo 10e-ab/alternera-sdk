@@ -1,7 +1,7 @@
 defmodule AlterneraPluginEditor.MixProject do
   use Mix.Project
 
-  @version "0.10.1"
+  @version "0.10.2"
   @source_url "https://github.com/10e-ab/alternera-sdk"
 
   def project do
@@ -59,7 +59,15 @@ defmodule AlterneraPluginEditor.MixProject do
   defp sibling(app) do
     case System.get_env("ALTERNERA_SDK_PUBLISH") do
       unset when unset in [nil, ""] -> {app, path: "../#{app}"}
-      _publish -> {app, "~> " <> @version}
+      _publish -> {app, "~> " <> sibling_version(app)}
     end
+  end
+
+  # The sibling's own release, from its `mix.exs`: the packages are released
+  # apart, so this one's version need not be one the sibling has.
+  defp sibling_version(app) do
+    source = File.read!(Path.join([__DIR__, "..", "#{app}", "mix.exs"]))
+    [_whole, version] = Regex.run(~r/@version "([^"]+)"/, source)
+    version
   end
 end

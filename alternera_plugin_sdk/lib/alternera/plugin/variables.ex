@@ -23,7 +23,10 @@ defmodule Alternera.Plugin.Variables do
   @doc """
   Resolves variable placeholders in strings with request data:
   `${client_ip}`, `${request_id}`, `${timestamp}`, `${method}` and
-  `${path}`; `${client_cert.<field>}` and `${client.<field>}`, a field of
+  `${path}`; `${key_exchange}` and `${upstream_key_exchange}`, the key
+  exchange of the client's and the upstream's connection
+  (`request_fact/2`), nothing while it is not known;
+  `${client_cert.<field>}` and `${client.<field>}`, a field of
   the verified client certificate or of the signed-in client
   (`request_fact/2`); `${path.<name>}`, the value the pipeline's path template
   matched for `{name}` (`data[:path_params]`, `Pipelines.PathParams`),
@@ -101,7 +104,7 @@ defmodule Alternera.Plugin.Variables do
   # a value put in is never scanned again (a client's path holding
   # `${steps.token.body}` stays that text). Text that only looks like one
   # (`${unknown}`, `${var.}`) is left as it is.
-  @placeholder ~r/\$\{(?:var\.[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.[^}]*)?|error\.(?:type|message|step_id|status|target|attempt|outputs\.[A-Za-z0-9_][A-Za-z0-9_.-]{0,319}|(?:step|request|response|cause|answer)(?:\.[^}]*)?)|client_ip|request_id|timestamp|method|path(?:\.[A-Za-z_][A-Za-z0-9_]{0,63})?|client_cert\.[a-z_]{1,32}|client\.[a-z_]{1,32}|allowed_methods|steps\.[A-Za-z0-9][A-Za-z0-9_-]*\.[A-Za-z_][A-Za-z0-9_]*(?:\.[^}]*)?|(?:input|context)\.[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.[^}]*)?)\}/
+  @placeholder ~r/\$\{(?:var\.[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.[^}]*)?|error\.(?:type|message|step_id|status|target|attempt|outputs\.[A-Za-z0-9_][A-Za-z0-9_.-]{0,319}|(?:step|request|response|cause|answer)(?:\.[^}]*)?)|client_ip|request_id|timestamp|method|(?:upstream_)?key_exchange|path(?:\.[A-Za-z_][A-Za-z0-9_]{0,63})?|client_cert\.[a-z_]{1,32}|client\.[a-z_]{1,32}|allowed_methods|steps\.[A-Za-z0-9][A-Za-z0-9_-]*\.[A-Za-z_][A-Za-z0-9_]*(?:\.[^}]*)?|(?:input|context)\.[A-Za-z_][A-Za-z0-9_]{0,63}(?:\.[^}]*)?)\}/
 
   @error_fields ~w(type message step_id status target attempt)
   @step_output StepOutputs.template()
@@ -135,6 +138,15 @@ defmodule Alternera.Plugin.Variables do
   defp placeholder("timestamp", data), do: to_string(request_fact(:timestamp, data))
   defp placeholder("method", data), do: request_fact(:method, data)
   defp placeholder("path", data), do: request_fact(:path, data)
+
+  # `${key_exchange}` and `${upstream_key_exchange}`: how the client's and
+  # the upstream's connections agreed their keys, in the words a
+  # `key_exchange` condition compares; nothing while it is not known (the
+  # upstream before it is dialed).
+  defp placeholder("key_exchange", data), do: request_fact(:key_exchange, data) || ""
+
+  defp placeholder("upstream_key_exchange", data),
+    do: request_fact(:upstream_key_exchange, data) || ""
 
   # `${path.<name>}`: a value the pipeline's path template matched
   # (`Pipelines.PathParams`, the request's `:path_params`), decoded;
@@ -237,10 +249,19 @@ defmodule Alternera.Plugin.Variables do
   defp as_text(:error), do: ""
 
   @request_facts [:path, :method, :request_id, :timestamp, :client_ip, :client_cert, :client]
+  @key_exchange_facts [:key_exchange, :upstream_key_exchange]
 
   @typedoc "A request fact `request_fact/2` reads."
   @type request_fact ::
-          :path | :method | :request_id | :timestamp | :client_ip | :client_cert | :client
+          :path
+          | :method
+          | :request_id
+          | :timestamp
+          | :client_ip
+          | :client_cert
+          | :client
+          | :key_exchange
+          | :upstream_key_exchange
 
   @doc "The request facts, in the order a script's `req` lists them (`Plugins.Script`)."
   @spec request_facts() :: [request_fact()]
@@ -266,7 +287,12 @@ defmodule Alternera.Plugin.Variables do
   client has none, and `ref`, its `client_ref/2`. A request has signed in
   when it is a registered client's, at either door, or carries a token
   whose subject no client claims, as for a pipeline's access block
-  (`Pipelines.Access`).
+  (`Pipelines.Access`). `:key_exchange` and `:upstream_key_exchange` are
+  the key exchange of the client's and of the upstream's connection, as a
+  `key_exchange` condition compares them: `"post_quantum"`, `"classical"`
+  (TLS 1.3 with a classical group), `"tls12"` or `"none"` (no TLS), or
+  `nil` while it is not known (the upstream before it is dialed). They are
+  not in `request_facts/0`.
   """
   @spec request_fact(request_fact(), map() | nil) ::
           String.t() | integer() | map() | nil
@@ -277,6 +303,9 @@ defmodule Alternera.Plugin.Variables do
   def request_fact(:path, request), do: fact(request, :path) || "/"
   def request_fact(:client_cert, request), do: fact(request, :client_cert)
   def request_fact(:client, request), do: client(fact(request, :auth_info))
+
+  def request_fact(name, request) when name in @key_exchange_facts,
+    do: text(fact(request, name))
 
   defp fact(request, key) when is_map(request), do: Map.get(request, key)
   defp fact(nil, _key), do: nil

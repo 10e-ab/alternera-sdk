@@ -36,6 +36,10 @@ defmodule Alternera.Plugin.Editor.TemplateSuggestions do
     {"client_ip", "The client's IP address"},
     {"request_id", "The exchange's request id"},
     {"timestamp", "When the request arrived"},
+    {"key_exchange",
+     "The client connection's key exchange: post_quantum, classical, tls12 or none"},
+    {"upstream_key_exchange",
+     "The upstream connection's key exchange, once it is dialed: post_quantum, classical, tls12 or none"},
     {"allowed_methods", "The methods the request's path is answered with"}
   ]
 

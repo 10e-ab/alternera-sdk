@@ -4,6 +4,34 @@ Every change to a contract in this repository gets a line here, by package.
 A change to a `Provisional` module needs a line but no new major (see "What
 is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
 
+## 0.10.5 (2026-12-20)
+
+### alternera_plugin_sdk
+
+Added:
+
+- `Alternera.Plugin.Variables`: `${key_exchange}` and
+  `${upstream_key_exchange}`, the key exchange of the client's and of the
+  upstream's connection as a `key_exchange` condition compares it
+  (`post_quantum`, `classical`, `tls12` or `none`), read from the
+  request's `:key_exchange` and `:upstream_key_exchange`; nothing while it
+  is not known, as for the upstream before it is dialed.
+  `request_fact/2` reads them; `request_facts/0` does not list them.
+- `Alternera.Plugin.Template`: `check/1` accepts them.
+
+### alternera_plugin_editor (0.10.2)
+
+Added:
+
+- `TemplateSuggestions` offers `key_exchange` and `upstream_key_exchange`.
+
+Fixed:
+
+- A published package names each sibling by that sibling's own version
+  (also `alternera_resource_ui`): the packages are released apart, and
+  naming them by its own version asked for an `alternera_ui_kit` 0.10.2
+  that does not exist.
+
 ## 0.10.4 (2026-12-19)
 
 ### alternera_plugin_sdk

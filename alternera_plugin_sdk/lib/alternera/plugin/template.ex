@@ -8,7 +8,8 @@ defmodule Alternera.Plugin.Template do
   view's step outputs (`Plugin.StepOutputs`, with an optional key or
   path after it), `${input.<name>}` from the inputs of the call the
   pipeline runs in (`Pipelines.CallInputs`), and the request's `${method}`,
-  `${path}`, `${client_ip}`, `${request_id}` and `${timestamp}`, a value
+  `${path}`, `${client_ip}`, `${request_id}` and `${timestamp}`, the
+  connections' `${key_exchange}` and `${upstream_key_exchange}`, a value
   of the pipeline's path template, `${path.<name>}` (`Pipelines.PathParams`),
   and
   `${allowed_methods}` (`Pipelines.AllowedMethods`); and
@@ -32,7 +33,7 @@ defmodule Alternera.Plugin.Template do
 
   # What `Variables.resolve/2` substitutes: whole names, and the prefixes
   # of names with a part after a dot.
-  @facts ~w(method path client_ip request_id timestamp allowed_methods)
+  @facts ~w(method path client_ip request_id timestamp key_exchange upstream_key_exchange allowed_methods)
   @namespaces ~w(var error steps input context path client_cert client)
   # The fields `${error.…}` takes, as `Variables` substitutes them; the
   # other namespaces take names that only the pipeline knows.
