@@ -70,7 +70,50 @@ defmodule Alternera.Plugin.JsonPath do
   # on a 100 KB nested one.
   @ordered_decoders [
     object_push: &__MODULE__.push_member/3,
-    object_finish: &__MODULE__.finish_object/2
+    object_finish: &__MODULE__.finish_object/2,
+    integer: &__MODULE__.bounded_integer/1,
+    float: &__MODULE__.bounded_float/1
+  ]
+
+  # A number literal may have this many bytes. The stdlib decoder turns
+  # a literal of any length into a bignum with `binary_to_integer`, about
+  # 136 ms of CPU per MiB of digits, and raises `system_limit` past about
+  # 1.26 million digits instead of answering an error. No JSON a client
+  # means sends a number that long, so a longer one is refused as not
+  # JSON, by every decode of this package: here, `decode_plain/1` (which
+  # `ValueType` and `Provisional.JsonSchema` decode with) and the
+  # validating scan of `JsonIndex`.
+  #
+  # An integer over the bound is thrown out of the decoder and caught in
+  # `decode_with/2`. What a float decoder throws, OTP's decoder catches
+  # and answers as an `unexpected_sequence` of the literal, so a float
+  # over the bound is told from an invalid one there, by its size.
+  @max_number_bytes 400
+
+  @doc """
+  The most bytes a number literal may have for `decode/1` and
+  `decode_plain/1` to take the text.
+  """
+  @spec max_number_bytes() :: pos_integer()
+  def max_number_bytes, do: @max_number_bytes
+
+  @doc false
+  def bounded_integer(literal) when byte_size(literal) <= @max_number_bytes,
+    do: String.to_integer(literal)
+
+  def bounded_integer(_literal), do: throw({__MODULE__, :number_too_long})
+
+  @doc false
+  def bounded_float(literal) when byte_size(literal) <= @max_number_bytes,
+    do: String.to_float(literal)
+
+  def bounded_float(_literal), do: throw({__MODULE__, :number_too_long})
+
+  @number_too_long "a number longer than the #{@max_number_bytes} bytes a number may have,"
+
+  @plain_decoders [
+    integer: &__MODULE__.bounded_integer/1,
+    float: &__MODULE__.bounded_float/1
   ]
 
   @doc false
@@ -82,11 +125,20 @@ defmodule Alternera.Plugin.JsonPath do
   @doc """
   Decodes JSON text keeping key order and duplicate keys. An error is a
   `JSON.DecodeError` naming the byte offset and, for an unexpected byte,
-  the byte.
+  the byte. A number literal over `max_number_bytes/0` bytes is an error.
   """
   @spec decode(binary()) :: {:ok, term()} | {:error, Exception.t()}
-  def decode(text) when is_binary(text) do
-    case JSON.decode(text, :ok, @ordered_decoders) do
+  def decode(text) when is_binary(text), do: decode_with(text, @ordered_decoders)
+
+  @doc """
+  Decodes JSON text as `JSON.decode/1` does (objects as maps, the last of
+  a repeated key), with the errors and the number bound of `decode/1`.
+  """
+  @spec decode_plain(binary()) :: {:ok, term()} | {:error, Exception.t()}
+  def decode_plain(text) when is_binary(text), do: decode_with(text, @plain_decoders)
+
+  defp decode_with(text, decoders) do
+    case JSON.decode(text, :ok, decoders) do
       {value, :ok, ""} ->
         {:ok, value}
 
@@ -110,10 +162,45 @@ defmodule Alternera.Plugin.JsonPath do
       {:error, {:invalid_byte, offset, byte}} ->
         decode_error(text, offset, unexpected_byte(byte))
 
+      {:error, {:unexpected_sequence, offset, bytes}} when byte_size(bytes) > @max_number_bytes ->
+        decode_error(text, offset, @number_too_long)
+
       {:error, {:unexpected_sequence, offset, bytes}} ->
         decode_error(text, offset, "invalid escape or number #{inspect(bytes)}")
     end
+  catch
+    :throw, {__MODULE__, :number_too_long} ->
+      decode_error(text, long_number(text, 0), @number_too_long)
   end
+
+  # Where the first number over the bound starts. The text is JSON up to
+  # that number (the decoder got there), so a walk that steps over the
+  # strings finds it; the same digits inside a string are not it.
+  defp long_number(<<?", rest::binary>>, pos), do: skip_string(rest, pos + 1)
+
+  defp long_number(<<c, rest::binary>>, pos) when c in ?0..?9 or c == ?- do
+    case number_bytes(rest, 1) do
+      size when size > @max_number_bytes ->
+        pos
+
+      size ->
+        <<_number::binary-size(^size - 1), after_number::binary>> = rest
+        long_number(after_number, pos + size)
+    end
+  end
+
+  defp long_number(<<_other, rest::binary>>, pos), do: long_number(rest, pos + 1)
+  defp long_number(<<>>, _pos), do: 0
+
+  defp skip_string(<<?\\, _escaped, rest::binary>>, pos), do: skip_string(rest, pos + 2)
+  defp skip_string(<<?", rest::binary>>, pos), do: long_number(rest, pos + 1)
+  defp skip_string(<<_byte, rest::binary>>, pos), do: skip_string(rest, pos + 1)
+  defp skip_string(<<>>, _pos), do: 0
+
+  defp number_bytes(<<c, rest::binary>>, size) when c in ?0..?9 or c in [?., ?e, ?E, ?+, ?-],
+    do: number_bytes(rest, size + 1)
+
+  defp number_bytes(_rest, size), do: size
 
   defp skip_whitespace(<<c, rest::binary>>) when c in [?\s, ?\t, ?\n, ?\r],
     do: skip_whitespace(rest)

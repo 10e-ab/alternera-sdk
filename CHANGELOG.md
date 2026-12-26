@@ -4,6 +4,31 @@ Every change to a contract in this repository gets a line here, by package.
 A change to a `Provisional` module needs a line but no new major (see "What
 is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
 
+## 0.10.6 (2026-12-26)
+
+### alternera_plugin_sdk
+
+Fixed:
+
+- `Alternera.Plugin.JsonPath`: `decode/1` refuses a number literal over
+  400 bytes (`max_number_bytes/0`) with a `JSON.DecodeError` at the
+  number's offset. The stdlib decoder made a bignum of a literal of any
+  length, at about 136 ms of CPU per MiB of digits, and raised past about
+  1.26 million digits instead of answering an error, so a client could
+  spend the proxy's CPU with a body that is one long number.
+- `Alternera.Plugin.JsonIndex`: the validating scan builds no number, and
+  a text holding a number over the bound is `:not_json`, as for
+  `JsonPath.decode/1`.
+- `Alternera.Plugin.ValueType`: `convert/2` to `"json"` and
+  `Alternera.Plugin.Provisional.JsonSchema`'s decode of a piece go by the
+  same bound.
+
+Added:
+
+- `Alternera.Plugin.JsonPath`: `decode_plain/1`, the decode of
+  `JSON.decode/1` (objects as maps) with the errors and the number bound
+  of `decode/1`, and `max_number_bytes/0`.
+
 ## 0.10.5 (2026-12-20)
 
 ### alternera_plugin_sdk

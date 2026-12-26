@@ -43,7 +43,7 @@ defmodule Alternera.Plugin.ValueType do
   def convert("false", "boolean"), do: {:ok, false}
 
   def convert(value, "json") when is_binary(value) do
-    case Jason.decode(value) do
+    case Alternera.Plugin.JsonPath.decode_plain(value) do
       {:ok, decoded} -> {:ok, decoded}
       {:error, _reason} -> :error
     end

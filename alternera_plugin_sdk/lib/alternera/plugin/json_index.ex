@@ -341,8 +341,29 @@ defmodule Alternera.Plugin.JsonIndex do
     array_finish: &__MODULE__.drop_finish/2,
     object_start: &__MODULE__.drop_start/1,
     object_push: &__MODULE__.drop_push/3,
-    object_finish: &__MODULE__.drop_finish/2
+    object_finish: &__MODULE__.drop_finish/2,
+    integer: &__MODULE__.drop_integer/1,
+    float: &__MODULE__.check_float/1
   }
+
+  # A literal `JsonPath.decode/1` would refuse is not JSON here either, so
+  # that what the index takes, a read can decode: a number over its bound
+  # (the default decoder makes a bignum of any run of digits; here no
+  # integer is built at all), and a float out of range (`1e999`), which
+  # only the conversion finds.
+  @doc false
+  def drop_integer(literal) do
+    if byte_size(literal) > Alternera.Plugin.JsonPath.max_number_bytes(),
+      do: raise(ArgumentError, "number too long"),
+      else: 0
+  end
+
+  @doc false
+  def check_float(literal) do
+    if byte_size(literal) > Alternera.Plugin.JsonPath.max_number_bytes(),
+      do: raise(ArgumentError, "number too long"),
+      else: String.to_float(literal)
+  end
 
   @doc false
   def drop_start(_parent), do: :ok
