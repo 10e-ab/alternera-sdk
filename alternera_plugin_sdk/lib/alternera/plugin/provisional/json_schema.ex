@@ -59,6 +59,7 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
   require Logger
 
   alias Alternera.Plugin.JsonDoc
+  alias Alternera.Plugin.JsonPath
   alias Alternera.Plugin.Provisional.Cache
   alias Alternera.Plugin.Provisional.JsonSchema.AnyFormat
 
@@ -364,7 +365,7 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
     do: throw({__MODULE__, :piece_too_large})
 
   defp check_plan(piece, :whole, {start, length}, path, schema) do
-    {:ok, value} = piece.doc |> JsonDoc.bytes(start, length) |> JSON.decode()
+    {:ok, value} = piece.doc |> JsonDoc.bytes(start, length) |> JsonPath.decode_plain()
     check_piece(piece, schema, value, path)
   end
 
