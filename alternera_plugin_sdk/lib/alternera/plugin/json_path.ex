@@ -81,7 +81,7 @@ defmodule Alternera.Plugin.JsonPath do
   # 1.26 million digits instead of answering an error. No JSON a client
   # means sends a number that long, so a longer one is refused as not
   # JSON, by every decode of this package: here, `decode_plain/1` (which
-  # `ValueType` and `Provisional.JsonSchema` decode with) and the
+  # `ValueType` and the proxy's JSON Schema check decode with) and the
   # validating scan of `JsonIndex`.
   #
   # An integer over the bound is thrown out of the decoder and caught in

@@ -3,8 +3,7 @@
 What an Alternera pipeline plugin
 builds on: the `Alternera.Plugin` behaviour and the shared step modules under
 it. The package depends on nothing of the proxy, so a plugin in a Mix project
-of its own can depend on it. Its own dependencies are `jason`, and `jsv` and
-`json_xema` for the JSON Schema checks (`Plugin.Provisional.JsonSchema`).
+of its own can depend on it. Its only dependency is `jason`.
 
     {:alternera_plugin_sdk, "~> 0.10.3"}
 
