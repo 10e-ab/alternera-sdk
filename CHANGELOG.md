@@ -8,6 +8,19 @@ is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
 
 ### alternera_plugin_sdk
 
+Added:
+
+- `Alternera.Plugin`: the trait option `inline:` and the optional
+  `inline?/1` of a plugin, by which a step promises to return in time and
+  to leave nothing behind in its process, so the host may run it in the
+  connection's own process. `Alternera.Plugin.inline?/2` answers for a
+  step; one that raises is logged and promises nothing. Off by default: a
+  plugin that says nothing runs as before.
+- `Alternera.Plugin.JsonPath.decoding_once/1`: within it `dig/2` reads each
+  text as JSON once. `Alternera.Plugin.Variables.resolve/2` uses it, so a
+  template that names many paths of one large variable, step output or
+  input no longer decodes it for each of them.
+
 Removed:
 
 - `Alternera.Plugin.Provisional.JsonSchema`, and with it the dependencies

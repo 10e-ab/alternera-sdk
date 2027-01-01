@@ -159,7 +159,8 @@ defmodule Alternera.Plugin.CallAdapter do
     :writes_url?,
     :tenant_vars?,
     :checks_head?,
-    :json_doc?
+    :json_doc?,
+    :inline?
   ]
 
   @typedoc "The model's data beside a step's opts; nil where a host has none."
@@ -338,12 +339,15 @@ defmodule Alternera.Plugin.CallAdapter do
   cannot override; its trait options answer `any_phase?`, `body_required?`,
   `runs_bodiless?`, `stoppable?`, `run_in_task?`, `body_handles?`,
   `own_body_handle?`, `writes_url?` and `tenant_vars?` (`use Alternera.Plugin, stoppable:
-  true`); and `exchange?` is the signature's or the `exchange: true` option.
+  true`); `inline?` is `Alternera.Plugin.inline?/2`'s; and `exchange?` is the signature's or the `exchange: true` option.
   Any other name is false.
   """
   @spec flag(module(), atom(), term(), extras()) :: boolean()
-  def flag(module, name, _opts, extras) do
+  def flag(module, name, opts, extras) do
     cond do
+      name == :inline? ->
+        Plugin.inline?(module, opts)
+
       name == :exchange? ->
         trait?(module, :exchange?) or
           (match?(%{signature: _}, extras) and Signature.exchange?(extras.signature))

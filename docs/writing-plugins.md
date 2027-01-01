@@ -212,7 +212,7 @@ save's checks ask about it, follow from the roles; `signature/2` adds what
 they cannot say. A step whose settings touch nothing (a fixed answer) runs in
 its side's head phase.
 
-What the roles cannot say about how the step runs, you state as twelve trait
+What the roles cannot say about how the step runs, you state as thirteen trait
 options of `use`, each `true` or `false` (the default):
 
 ```elixir
@@ -228,6 +228,9 @@ use Alternera.Plugin, ..., any_phase: true, stoppable: true
 - `stoppable:` the step keeps to its time itself, so the proxy's watchdog does
   not stop it.
 - `run_in_task:` the step runs in a task the proxy can kill.
+- `inline:` the step always returns in time and leaves nothing behind in its
+  process, so the proxy may run it in the connection's own process, which is
+  faster. Nothing can stop it there: see below before you set it.
 - `body_handles:` a body held in a file reaches the step as a handle, not
   read into memory.
 - `own_body_handle:` as `body_handles:`, for the step's own body in a body
@@ -246,6 +249,42 @@ use Alternera.Plugin, ..., any_phase: true, stoppable: true
 - `json_doc:` the step reads and edits its own body through the body's JSON
   document (`Inputs.edit_json/3`), never as text, so a body held in a file
   is edited over the file.
+
+### Steps that run inline
+
+By default your step runs in a process the proxy can kill. If it hangs, the
+proxy stops it and the client gets an answer. You need to do nothing for that.
+
+Handing the work to that process costs more CPU than a small step does. With
+`inline: true` the proxy may run the step in the connection's own process
+instead. Set it only when every `call/3`:
+
+- returns within `context.time_left_ms`. Its work is small for any settings,
+  and for a message, variables and step outputs of up to 64 KiB (the proxy
+  runs a step on more than that elsewhere), and every wait has a timeout taken
+  from `time_left_ms`. A regular expression a user wrote does not qualify: it
+  can backtrack for seconds. Nor does a list of settings of any length applied
+  to every element of the body.
+- leaves the process as it found it: no message that can still arrive, no
+  link, no monitor, and exits not trapped.
+- receives only messages it asked for, by a reference of its own. The
+  process's mailbox also holds the connection's messages.
+
+If the step raises, throws or exits, it fails as any other step does.
+
+When the settings decide, define `inline?/1`. It gets the prepared settings of
+one step, when the pipeline is prepared and not per request:
+
+```elixir
+use Alternera.Plugin, ..., inline: true
+
+def inline?(%{actions: actions}),
+  do: not Enum.any?(actions, &(&1["action"] == "regex_replace"))
+```
+
+An `inline?/1` that raises is logged and counts as no promise.
+
+A step that breaks the promise holds its client's connection until it returns.
 
 `call/3` answers `{:ok, writes}` (or with a summary for the execution row,
 or a summary and an `extra` map: `outputs` the step's named outputs,
