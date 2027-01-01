@@ -1,4 +1,4 @@
-defmodule Alternera.Plugin.HeaderCatalogue do
+defmodule Alternera.Plugin.Editor.HeaderCatalogue do
   @moduledoc """
   The HTTP headers an editor suggests when nothing was recorded: the common
   request and response header names, each with a line saying what it is,
@@ -236,7 +236,7 @@ defmodule Alternera.Plugin.HeaderCatalogue do
 
   ## Examples
 
-      iex> Alternera.Plugin.HeaderCatalogue.headers(:request) |> Enum.map(& &1.name) |> Enum.take(2)
+      iex> Alternera.Plugin.Editor.HeaderCatalogue.headers(:request) |> Enum.map(& &1.name) |> Enum.take(2)
       ["Accept", "Accept-Encoding"]
   """
   @spec headers(side()) :: [header()]
@@ -254,7 +254,7 @@ defmodule Alternera.Plugin.HeaderCatalogue do
 
   ## Examples
 
-      iex> Alternera.Plugin.HeaderCatalogue.values(:request, " content-type ") |> hd()
+      iex> Alternera.Plugin.Editor.HeaderCatalogue.values(:request, " content-type ") |> hd()
       %{value: "application/json", description: "JSON"}
   """
   @spec values(side(), String.t() | nil) :: [value()]

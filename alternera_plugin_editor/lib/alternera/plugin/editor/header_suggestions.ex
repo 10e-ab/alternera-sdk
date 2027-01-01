@@ -1,9 +1,9 @@
 defmodule Alternera.Plugin.Editor.HeaderSuggestions do
   @moduledoc """
   Header names and values as a `<.suggest_input>` offers them: the names
-  recorded in the source exchange first, then `Alternera.Plugin.HeaderCatalogue`'s,
-  and for a value field the catalogue's typical values of the header its
-  row names.
+  recorded in the source exchange first, then
+  `Alternera.Plugin.Editor.HeaderCatalogue`'s, and for a value field the
+  catalogue's typical values of the header its row names.
 
   A recorded name keeps its recorded spelling and says
   `"In the source exchange"` under it; a catalogue name that is already
@@ -17,7 +17,7 @@ defmodule Alternera.Plugin.Editor.HeaderSuggestions do
   and the input renders plain.
   """
 
-  alias Alternera.Plugin.HeaderCatalogue
+  alias Alternera.Plugin.Editor.HeaderCatalogue
 
   @recorded "In the source exchange"
 

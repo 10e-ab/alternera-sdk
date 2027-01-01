@@ -16,6 +16,18 @@ Removed:
   there now (`Alternera.JsonSchema`, in the proxy's
   `packages/alternera_json_schema`). A plugin that checks a schema names a
   JSON Schema library of its own.
+- `Alternera.Plugin.HeaderCatalogue`, which moved to the editor package.
+  `alternera_plugin_editor` 0.10.2 and older call it here, so take the new
+  editor together with this version.
+
+### alternera_plugin_editor
+
+Added:
+
+- `Alternera.Plugin.Editor.HeaderCatalogue`: the common headers and their
+  typical values, which `HeaderSuggestions` offers. It was
+  `Alternera.Plugin.HeaderCatalogue` in the SDK, where only this package
+  used it.
 
 ## 0.10.6 (2026-12-26)
 
