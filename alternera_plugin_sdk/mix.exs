@@ -1,7 +1,7 @@
 defmodule AlterneraPluginSdk.MixProject do
   use Mix.Project
 
-  @version "0.10.6"
+  @version "0.10.7"
   @source_url "https://github.com/10e-ab/alternera-sdk"
 
   def project do
