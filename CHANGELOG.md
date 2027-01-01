@@ -4,6 +4,22 @@ Every change to a contract in this repository gets a line here, by package.
 A change to a `Provisional` module needs a line but no new major (see "What
 is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
 
+## Unreleased
+
+### alternera_plugin_sdk
+
+Fixed:
+
+- `Alternera.Plugin.Provisional.JsonSchema`: a recursive schema that
+  branches (a tagged union of nodes that hold nodes) is checked in time
+  that grows with the value. Every level of the value doubled the time, so
+  a body of 357 bytes nested 16 deep took 300 ms and one of 400 bytes
+  1.5 s. Each `$ref` on such a cycle is now evaluated once per place in the
+  value; the answers and their errors are the same. Drafts 4 and 6, and a
+  schema with a `$dynamicRef` or a cast, are checked as before, and a
+  failure below an `allOf` that refers back twice is still listed once for
+  each way to it.
+
 ## 0.10.6 (2026-12-26)
 
 ### alternera_plugin_sdk

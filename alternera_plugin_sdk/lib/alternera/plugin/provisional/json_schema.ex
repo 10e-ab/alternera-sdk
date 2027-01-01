@@ -45,6 +45,18 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
   editor). `validate/2` and `run/2` never do: a reference left unresolved
   when the value is checked refuses the schema.
 
+  ## Recursive schemas
+
+  A schema that refers back to itself along two or more ways (the branches
+  of a tagged union) is checked in time that grows with the value, in
+  every dialect `JSV` reads: each such `$ref` is evaluated once per place
+  in the value (`JsonSchema.RefOnce`). Three cases still double with each
+  level of the value, so a caller that checks a client's body needs a
+  deadline: a schema in draft 4 or 6; one with a `$dynamicRef` or a cast;
+  and a value that fails below keywords whose errors are all listed
+  (`allOf` with two references back, say), as its error is then listed
+  once for each way to it.
+
   ## Errors
 
   An error names where in the value a constraint failed and what the schema
@@ -62,6 +74,7 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
   alias Alternera.Plugin.JsonPath
   alias Alternera.Plugin.Provisional.Cache
   alias Alternera.Plugin.Provisional.JsonSchema.AnyFormat
+  alias Alternera.Plugin.Provisional.JsonSchema.RefOnce
 
   @type error :: %{path: String.t(), message: String.t()}
 
@@ -260,7 +273,7 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
       {:ok, {:xema, _xema, _patterns}} ->
         :whole
 
-      {:ok, {:jsv, _root}} ->
+      {:ok, {:jsv, _root, _repeated}} ->
         {:ok, {start, length}} = JsonDoc.locate(doc, [])
 
         with true <- splittable?(schema),
@@ -515,8 +528,8 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
     end
   end
 
-  defp check_value({:jsv, root}, value) do
-    case JSV.validate(value, root) do
+  defp check_value({:jsv, root, repeated}, value) do
+    case RefOnce.run(repeated, fn -> JSV.validate(value, root) end) do
       {:ok, _cast} -> :ok
       {:error, %JSV.ValidationError{errors: errors}} -> {:error, sorted(jsv_errors(errors))}
     end
@@ -649,9 +662,9 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
   end
 
   defp build_jsv(schema) do
-    case JSV.build(schema, default_meta: @draft_07, formats: formats()) do
+    case jsv_root(schema, formats()) do
       {:ok, root} ->
-        {:ok, {:jsv, root}}
+        {:ok, {:jsv, root, RefOnce.repeated(root)}}
 
       # `AnyFormat` claims every format; should `JSV` stop asking it the way
       # it does, the schema is built with formats as annotations rather
@@ -662,8 +675,8 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
             "this schema's formats are not checked"
         )
 
-        case JSV.build(schema, default_meta: @draft_07, formats: false) do
-          {:ok, root} -> {:ok, {:jsv, root}}
+        case jsv_root(schema, false) do
+          {:ok, root} -> {:ok, {:jsv, root, RefOnce.repeated(root)}}
           {:error, error} -> {:error, build_error(error)}
         end
 
@@ -672,6 +685,14 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
     end
   rescue
     error -> {:error, build_error(error)}
+  end
+
+  defp jsv_root(schema, formats) do
+    JSV.build(schema,
+      default_meta: @draft_07,
+      formats: formats,
+      vocabularies: RefOnce.vocabularies()
+    )
   end
 
   defp build_xema(schema) do
@@ -869,7 +890,7 @@ defmodule Alternera.Plugin.Provisional.JsonSchema do
 
   # `JSV`'s data path runs from the value up to the root.
   defp error(reversed_path, message),
-    do: %{path: path_text(Enum.reverse(reversed_path)), message: message}
+    do: %{path: path_text(Enum.reverse(RefOnce.path(reversed_path))), message: message}
 
   # `JsonXema`'s reason mirrors the value: `properties` and `items` hold the
   # reasons of members, every other key a constraint that failed here.
