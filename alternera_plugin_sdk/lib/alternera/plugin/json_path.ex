@@ -336,6 +336,45 @@ defmodule Alternera.Plugin.JsonPath do
 
   def fetch(_scalar, _segments), do: :error
 
+  @decoded {__MODULE__, :decoded}
+  @max_decoded 8
+
+  @doc """
+  `fun`, within which `dig/2` reads each text as JSON once however many
+  paths of it are read (the last #{@max_decoded} texts are kept). What was
+  read is dropped after it.
+  """
+  @spec decoding_once((-> result)) :: result when result: term()
+  def decoding_once(fun) do
+    outer = Process.put(@decoded, [])
+
+    try do
+      fun.()
+    after
+      if outer, do: Process.put(@decoded, outer), else: Process.delete(@decoded)
+    end
+  end
+
+  # The texts are compared as terms: the same value read again is the same
+  # binary, which compares at once.
+  defp decode_once(text) do
+    case Process.get(@decoded) do
+      nil ->
+        decode(text)
+
+      kept ->
+        case List.keyfind(kept, text, 0) do
+          {_text, decoded} ->
+            decoded
+
+          nil ->
+            decoded = decode(text)
+            Process.put(@decoded, [{text, decoded} | Enum.take(kept, @max_decoded - 1)])
+            decoded
+        end
+    end
+  end
+
   @doc """
   The value at `segments` inside a variable's value (`Plugin.Location`'s
   `vars` with a path, a `${var.name.path}` template): as `fetch/2`, except
@@ -347,7 +386,7 @@ defmodule Alternera.Plugin.JsonPath do
   def dig(value, []), do: {:ok, value}
 
   def dig(text, segments) when is_binary(text) do
-    case decode(text) do
+    case decode_once(text) do
       {:ok, json} -> fetch(json, segments)
       {:error, _reason} -> :error
     end

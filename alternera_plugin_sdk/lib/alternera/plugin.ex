@@ -23,14 +23,16 @@ defmodule Alternera.Plugin do
   `"direction"` (`"request"` or `"response"`): a stored step carries none,
   because the section it sits in is its phase, and the runner injects it
   from the section before `init/1` and `load/1` (`Pipelines.Runner`).
-  A plugin states what its signature cannot derive with twelve
+  A plugin states what its signature cannot derive with thirteen
   trait options, each `true` or `false` (the default): `any_phase:` (the
   step runs wherever the walk reaches it, a bodiless body phase included),
   `body_required:` (it runs, to fail, on a body that could not be held),
   `runs_bodiless:` (with `body_required:`, it runs on a message that has
   no body by the protocol too: a 204, a 304, the response to a HEAD),
   `stoppable:` (it stops itself in time, so no watchdog is armed),
-  `run_in_task:` (it runs in a task the runner can kill), `body_handles:`
+  `run_in_task:` (it runs in a task the runner can kill), `inline:` (it
+  always returns in time and leaves nothing behind in its process, so it
+  may run where nothing can stop it), `body_handles:`
   (a body held in a file reaches it as a handle), `own_body_handle:` (its
   own body held in a file reaches it as a handle), `exchange:` (it reads
   the exchange as a whole, beyond its signature) and `writes_url:` (it may
@@ -100,7 +102,7 @@ defmodule Alternera.Plugin do
       `refuses:`, `previews:`, `streams:` and the trait options
       `any_phase:`, `body_required:`, `runs_bodiless:`, `stoppable:`,
       `run_in_task:`, `body_handles:`, `own_body_handle:`, `exchange:`, `writes_url:`,
-      `tenant_vars:`, `checks_head:` and `json_doc:` today, each `false` by default;
+      `tenant_vars:`, `checks_head:`, `json_doc:` and `inline:` today, each `false` by default;
       `previews:` is `:skip` for a holding plugin and `:enter` for any
       other);
       what the signature derives (the phase, `neutral?`, `follows?`) gets
@@ -277,7 +279,8 @@ defmodule Alternera.Plugin do
   decision, which fails the request with `timeout` naming the step and
   runs no policy or handler), `run_in_task:` (the step waits on I/O: the
   runner runs it in a task of its own and kills the task at the step's
-  time left, so the step is stopped, not waited for; the Request step) and
+  time left, so the step is stopped, not waited for; the Request step),
+  `inline:` (a promise, see "Steps that run inline") and
   `body_handles:` (the step takes the bodies as the runner holds them,
   `Plugin.Body` handles in memory or in a file, instead of binaries, and
   `Plugin.Location.read/2` hands back a whole body held in a file as it
@@ -299,6 +302,33 @@ defmodule Alternera.Plugin do
   the body phase, in a catch or On error in the phase of the error, in a
   called pipeline in the phase the Call step first runs in), `follows?`
   and `keeps_request_body?` (`Plugin.Signature`).
+
+  ## Steps that run inline
+
+  By default a step runs in a process the host can kill, so a step that
+  hangs is stopped and the client's connection is not. Handing the work to
+  that process costs more CPU than a small step does. A plugin declared
+  `inline: true` lets the host run its steps in the connection's own
+  process instead, where **nothing can stop them**. It promises that every
+  `call/3`:
+
+    * returns within `time_left_ms`: its work is small for any settings and
+      for a message, variables and step outputs of up to 64 KiB (no pattern a
+      user wrote, which can backtrack for seconds, no list of settings of
+      any length applied to every element), and each wait has a timeout taken
+      from `time_left_ms`. The host runs a step on more than that elsewhere;
+    * leaves the process as it found it: no message that can still arrive,
+      no link, no monitor, exits not trapped;
+    * receives only messages it asked for, by a reference of its own: the
+      process's mailbox also holds the connection's.
+
+  A raise, a throw and an exit are caught as anywhere else. Where the
+  settings decide, define `inline?/1`: it gets a step's prepared settings
+  and says whether that step keeps the promise (`inline?/2`). It is asked
+  when the pipeline is prepared, and for a request whose Configuration step
+  filled in the step's settings once more on those. A plugin that says
+  nothing runs as before; when in doubt, say nothing. A `run_in_task:` step
+  needs no `inline:`: it has a process of its own already.
 
   ## Outputs and the To list
 
@@ -1228,7 +1258,8 @@ defmodule Alternera.Plugin do
     writes_url: :writes_url?,
     tenant_vars: :tenant_vars?,
     checks_head: :checks_head?,
-    json_doc: :json_doc?
+    json_doc: :json_doc?,
+    inline: :inline?
   ]
 
   @options [
@@ -1332,6 +1363,30 @@ defmodule Alternera.Plugin do
   def json_doc?(module, opts) do
     Map.get(Map.get(module.__call__(), :traits, %{}), :json_doc?) == true and
       (not function_exported?(module, :json_doc?, 1) or module.json_doc?(opts) == true)
+  end
+
+  @doc """
+  Whether a step of `module` with `opts` may run in a process nothing can
+  stop it in ("Steps that run inline"): a plugin declared `inline: true`
+  whose `inline?/1`, when it has one, says so for these opts. One that
+  raises promises nothing: it is logged, and the step runs as one that said
+  nothing.
+  """
+  @spec inline?(module(), map()) :: boolean()
+  def inline?(module, opts) do
+    Map.get(Map.get(module.__call__(), :traits, %{}), :inline?) == true and
+      (not function_exported?(module, :inline?, 1) or promised?(module, opts))
+  end
+
+  # Only where it failed is logged: the settings may hold a secret.
+  defp promised?(module, opts) do
+    module.inline?(opts) == true
+  catch
+    kind, reason ->
+      failure = Exception.normalize(kind, reason, __STACKTRACE__)
+      what = if is_exception(failure), do: inspect(failure.__struct__), else: inspect(kind)
+      Logger.error("#{inspect(module)}.inline?/1 failed (#{what}); its step does not run inline")
+      false
   end
 
   @signature_roles [:location, :target, :targets]

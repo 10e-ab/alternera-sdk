@@ -117,8 +117,11 @@ defmodule Alternera.Plugin.Variables do
         do: Map.put(data, :__allowed_methods__, Host.allowed_methods(data)),
         else: data
 
-    Regex.replace(@placeholder, value, fn "${" <> rest ->
-      placeholder(binary_part(rest, 0, byte_size(rest) - 1), data)
+    # A value read at several paths is read as JSON once.
+    JsonPath.decoding_once(fn ->
+      Regex.replace(@placeholder, value, fn "${" <> rest ->
+        placeholder(binary_part(rest, 0, byte_size(rest) - 1), data)
+      end)
     end)
   end
 
