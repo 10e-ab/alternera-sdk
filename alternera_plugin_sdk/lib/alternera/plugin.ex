@@ -325,7 +325,8 @@ defmodule Alternera.Plugin do
   A raise, a throw and an exit are caught as anywhere else. Where the
   settings decide, define `inline?/1`: it gets a step's prepared settings
   and says whether that step keeps the promise (`inline?/2`). It is asked
-  when the pipeline is prepared, never per request. A plugin that says
+  when the pipeline is prepared, and for a request whose Configuration step
+  filled in the step's settings once more on those. A plugin that says
   nothing runs as before; when in doubt, say nothing. A `run_in_task:` step
   needs no `inline:`: it has a process of its own already.
 
