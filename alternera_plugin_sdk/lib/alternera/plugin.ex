@@ -805,8 +805,7 @@ defmodule Alternera.Plugin do
     * `json_schema` — the field holds a JSON Schema (`:one`) or an object
       of names to JSON Schemas (`:by_key`). The host resolves a schema's
       `{"$ref": "registry:<name>"}` references to the tenant's stored
-      schemas before `init/1` or `load/1` sees the settings
-      (`Provisional.JsonSchema`, "Registry references"), so the plugin
+      schemas before `init/1` or `load/1` sees the settings, so the plugin
       reads a schema that holds everything it refers to.
     * `api_definition` — `true`: the field holds the name of one of the
       tenant's API definitions. Before `init/1` or `load/1` sees the

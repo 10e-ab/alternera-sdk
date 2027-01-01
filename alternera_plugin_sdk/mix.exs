@@ -29,10 +29,6 @@ defmodule AlterneraPluginSdk.MixProject do
   defp deps do
     [
       {:jason, "~> 1.2"},
-      # JSON Schema 2020-12 and draft 7 (`Plugin.Provisional.JsonSchema`).
-      {:jsv, "~> 0.28.3"},
-      # JSON Schema drafts 4 and 6, as read before `jsv`.
-      {:json_xema, "~> 0.6"},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false}
     ]
   end
