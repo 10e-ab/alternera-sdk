@@ -27,7 +27,7 @@ defmodule MyResources.MixProject do
       app: :my_resources,
       version: "0.1.0",
       elixir: "~> 1.19",
-      deps: [{:alternera_resource_sdk, "~> 0.10.0"}]
+      deps: [{:alternera_resource_sdk, "~> 0.10.1"}]
     ]
   end
 
