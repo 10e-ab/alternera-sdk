@@ -35,6 +35,14 @@ defmodule Alternera.Resource.Host do
   @doc "The id a version row records for the actor; `nil` for the system."
   @callback actor_id(actor :: term()) :: String.t() | nil
 
+  @doc """
+  Reads a query of a package's resource (`Alternera.Resource.read/2`): from the
+  database, or from the records the host keeps in memory while the database is away.
+  """
+  @callback read(Ash.Query.t() | module(), keyword()) :: {:ok, [struct()]} | {:error, term()}
+
+  @optional_callbacks read: 2
+
   @doc "The configured host module."
   @spec impl() :: module()
   def impl, do: Application.fetch_env!(:alternera_resource_sdk, :host)

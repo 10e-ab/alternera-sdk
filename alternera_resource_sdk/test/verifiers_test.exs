@@ -194,4 +194,40 @@ defmodule Alternera.Resource.VerifiersTest do
 
     assert message =~ "rule 7 (history)"
   end
+
+  test "rule 11: an offline action that writes, or names no resources" do
+    section = fn offline ->
+      """
+      alternera_resource do
+        label "Bad"
+        list_fields [:code]
+        read_only_actions [:count]
+        offline_actions #{offline}
+      end
+      """
+    end
+
+    actions = """
+    actions do
+      action :count, :integer, do: run(fn _input, _context -> {:ok, 1} end)
+      action :touch, :integer, do: run(fn _input, _context -> {:ok, 1} end)
+    end
+    """
+
+    message =
+      compile_error("OfflineWrite", valid("offline_write", actions, section.("touch: [A.B]")))
+
+    assert message =~ "rule 11 (offline actions)"
+    assert message =~ ":touch is not in read_only_actions"
+
+    for {name, resources} <- [{"None", "[]"}, {"Names", "[:currency]"}] do
+      message =
+        compile_error(
+          "Offline#{name}",
+          valid("offline_#{String.downcase(name)}", actions, section.("count: #{resources}"))
+        )
+
+      assert message =~ ":count needs a list of the resources it reads"
+    end
+  end
 end

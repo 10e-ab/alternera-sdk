@@ -26,7 +26,8 @@ defmodule Alternera.Resource.Sample.Thing do
       mcp: [:read, :create, :shout]
     )
 
-    read_only_actions([:shout])
+    read_only_actions([:shout, :parts, :parts_past_read])
+    offline_actions(parts: [Alternera.Resource.Sample.Part, __MODULE__])
     cache(ttl_ms: 300_000)
   end
 
@@ -55,10 +56,35 @@ defmodule Alternera.Resource.Sample.Thing do
       run fn input, _context -> {:ok, String.upcase(input.arguments.text)} end
     end
 
+    # Calculations over records, the first able to run without the database.
+    action :parts, :integer do
+      argument :code, :string, allow_nil?: false
+      run fn input, context -> count(input, context, &Alternera.Resource.read/2) end
+    end
+
+    action :parts_past_read, :integer do
+      argument :code, :string, allow_nil?: false
+      run fn input, context -> count(input, context, &Ash.read/2) end
+    end
+
     # A generic action that is not read-only: it needs the role that writes.
     action :touch, :string do
       run fn _input, _context -> {:ok, "touched"} end
     end
+  end
+
+  # How many parts the thing with the code has in all.
+  defp count(input, context, read) do
+    require Ash.Query
+    code = input.arguments.code
+    opts = Ash.Context.to_opts(context)
+
+    with {:ok, [thing]} <- __MODULE__ |> Ash.Query.filter(code == ^code) |> read.(opts),
+         {:ok, parts} <-
+           Alternera.Resource.Sample.Part
+           |> Ash.Query.filter(thing_id == ^thing.id)
+           |> read.(opts),
+         do: {:ok, parts |> Enum.map(& &1.count) |> Enum.sum()}
   end
 end
 

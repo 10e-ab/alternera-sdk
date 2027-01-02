@@ -73,6 +73,54 @@ defmodule Alternera.Resource do
   @spec valid_id?(term()) :: boolean()
   def valid_id?(id), do: is_binary(id) and Regex.match?(@id_format, id)
 
+  @doc """
+  Reads a query of a package's resource, as `Ash.read/2` does, in a way that works
+  without the database too: while it is away, and where the host keeps the records in
+  memory, they are answered from there. An action listed in `offline_actions` reads
+  with this and with `read_one/2`, and not with `Ash.read/2`.
+
+  What a query may ask for then is in `Alternera.Resource.InMemory`.
+  """
+  @spec read(Ash.Query.t() | module(), keyword()) :: {:ok, [struct()]} | {:error, term()}
+  def read(query, opts \\ []) do
+    host = Alternera.Resource.Host.impl()
+    {scope, opts} = Keyword.pop(opts, :scope)
+    opts = if scope, do: Ash.Scope.to_opts(scope, opts), else: opts
+
+    # A host of before this was in the contract.
+    if Code.ensure_loaded?(host) and function_exported?(host, :read, 2),
+      do: host.read(query, opts),
+      else: Ash.read(query, opts)
+  end
+
+  @doc "`read/2` of a query with at most one result, as `Ash.read_one/2`: `{:ok, nil}` when there is none."
+  @spec read_one(Ash.Query.t() | module(), keyword()) :: {:ok, struct() | nil} | {:error, term()}
+  def read_one(query, opts \\ []) do
+    query = Ash.Query.new(query)
+    query = if query.limit, do: query, else: Ash.Query.limit(query, 2)
+
+    case read(query, opts) do
+      {:ok, []} ->
+        {:ok, nil}
+
+      {:ok, [record]} ->
+        {:ok, record}
+
+      {:ok, records} ->
+        {:error,
+         Ash.Error.to_ash_error(
+           Ash.Error.Invalid.MultipleResults.exception(
+             count: length(records),
+             at_least?: true,
+             query: query
+           )
+         )}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
   defmacro __using__(opts) do
     # Expanded as Ash expands a resource's `domain:`, with no dependency on
     # the domain: the domain lists the resource at compile time, so one back

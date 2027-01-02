@@ -27,7 +27,7 @@ defmodule MyResources.MixProject do
       app: :my_resources,
       version: "0.1.0",
       elixir: "~> 1.19",
-      deps: [{:alternera_resource_sdk, "~> 0.10.0"}]
+      deps: [{:alternera_resource_sdk, "~> 0.10.1"}]
     ]
   end
 
@@ -184,6 +184,7 @@ each other both ways cannot both be named this way.
 | `expose api:` | no | JSON:API routes: `:index`, `:get`, `:post`, `:patch`, `:delete`, on the primary action of each type, and the names of generic actions, each served at `<base>/<name>` and run by Lua's `resources.run` |
 | `expose mcp:` | no | the action names the generic MCP tools may run; a read-only generic action here is a `calculation` that `run_resource_calculation` runs |
 | `read_only_actions` | no | generic actions that change nothing (a conversion, a lookup): any role may run them, and the API serves them as a GET with the arguments in the query string; any other generic action is a POST and needs `tenant_admin` |
+| `offline_actions` | no | actions of `read_only_actions` that run while the proxy's database is away, each with the resources it reads (see [Actions without the database](#actions-without-the-database)) |
 | `cache` | no | `false` (default), `true` (60 000 ms) or `[ttl_ms: n]`: keep pipeline and Lua lookups in each node's memory |
 | `ui do … end` | no | the resource's own UI: a `screen`, cells, panels and actions (see [Your own UI](#your-own-ui)) |
 
@@ -202,6 +203,38 @@ MCP calculation `convert`. An exposed generic action that reads needs
 resource pipelines read on many requests: a lookup is then a memory read, a
 write drops the record on every node at once, and the time-to-live bounds a
 node that missed the drop. Without it every lookup is one indexed query.
+
+#### Actions without the database
+
+An installation with Database offline mode on keeps records in each node's
+memory and answers lookups from there while its database is away. An action is
+your own code, so it has to read in a way that the proxy can answer from
+memory too. Read with `Alternera.Resource.read/2` and `read_one/2` instead of
+`Ash.read/2` and `Ash.read_one/2`, and name what the action reads:
+
+```elixir
+read_only_actions [:convert]
+offline_actions convert: [MyPackage.Currency, MyPackage.ExchangeRate]
+```
+
+With the database there, the two are `Ash.read/2` and `Ash.read_one/2`.
+Without it, the same query is answered from the records in memory, with the
+policies. Such a query may filter and sort on the resource's own attributes,
+limit, offset and load its `belongs_to` relationships. What cannot be answered
+as the database would is refused, and the action gets the error: a
+calculation, an aggregate, a filter across a relationship, a page, a read
+action with work before or after it, field policies and policies decided
+record by record, and a limit on records sorted by a text, which a database
+orders by its collation (`Alternera.Resource.InMemory`).
+
+A test says that the database is away, and fails when the action asks it
+anything:
+
+```elixir
+Alternera.Resource.Test.Host.without_database(fn ->
+  assert {:ok, %{result: _}} = Ash.run_action(convert)
+end)
+```
 
 A resource that breaks the contract does not compile; the error names the
 resource and each rule it breaks (`Alternera.Resource.Verifiers` lists

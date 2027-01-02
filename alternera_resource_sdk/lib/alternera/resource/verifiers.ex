@@ -15,6 +15,7 @@ defmodule Alternera.Resource.Verifiers do
   9. `TenantReferences`: every `belongs_to` is matched on `tenant_id`.
   10. `UI`: the `ui` section names public attributes, unique ids and Ash
       actions that fit what each action acts on.
+  11. `OfflineActions`: each offline action is read-only and names the resources it reads.
 
   `Alternera.Resource.Transformers.Verify` runs them at compile time;
   `problems/1` runs them on a compiled resource, for the contract test kit.
@@ -33,7 +34,8 @@ defmodule Alternera.Resource.Verifiers do
     Verifiers.PaperTrail,
     Verifiers.Cache,
     Verifiers.TenantReferences,
-    Verifiers.UI
+    Verifiers.UI,
+    Verifiers.OfflineActions
   ]
 
   @doc "The rule modules, in order."

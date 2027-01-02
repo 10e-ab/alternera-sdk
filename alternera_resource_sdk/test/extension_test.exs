@@ -18,7 +18,7 @@ defmodule Alternera.Resource.ExtensionTest do
     assert Info.expose_mcp(Thing) == [:read, :create, :shout]
     assert Info.expose_routes(Thing) == [:index, :get, :post, :patch, :delete]
     assert Info.expose_api_actions(Thing) == [:shout, :touch]
-    assert Info.read_only_actions(Thing) == [:shout]
+    assert Info.read_only_actions(Thing) == [:shout, :parts, :parts_past_read]
     assert Info.lookup_key(Part) == nil
     assert Info.expose_api(Part) == []
     assert Info.cache(Thing) == %{ttl_ms: 300_000}
