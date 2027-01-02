@@ -1956,8 +1956,20 @@ defmodule Alternera.Plugin.Location do
       end)
 
     awaited = await_read(ref, pid, monitor, words)
-    HeapPeak.note(HeapPeak.stop(meter), words * :erlang.system_info(:wordsize))
+    note_meter(meter, words * :erlang.system_info(:wordsize), HeapPeak.measuring?())
     awaited
+  end
+
+  # The read's peak, and its collections where the host measures the step
+  # (`HeapPeak.measuring?/0`): the step's own do not include them.
+  defp note_meter(meter, limit_bytes, false),
+    do: HeapPeak.note(HeapPeak.stop(meter), limit_bytes)
+
+  defp note_meter(meter, limit_bytes, true) do
+    with %{} = reading <- HeapPeak.finish(meter) do
+      HeapPeak.note(reading.peak_bytes, limit_bytes)
+      HeapPeak.note_collections(reading)
+    end
   end
 
   @bounded_min_heap_words 32_768

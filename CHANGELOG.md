@@ -4,6 +4,20 @@ Every change to a contract in this repository gets a line here, by package.
 A change to a `Provisional` module needs a line but no new major (see "What
 is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
 
+## 0.10.9 (2027-01-02)
+
+### alternera_plugin_sdk
+
+Added:
+
+- `Alternera.Plugin.Provisional.HeapPeak`: a meter also counts its
+  process's garbage collections, the full ones among them and their time
+  (`finish/1`, `note_collections/1`, `take_collections/0`), and a host says
+  that every step is to be metered (`measure/1`, `measuring?/0`).
+- The directive `measure_memory` (`Alternera.Plugin.CallAdapter.directive_keys/0`).
+- `Alternera.Plugin.Location`: where the host measures, work on a body in a
+  process of its own notes its collections for the step.
+
 ## 0.10.8 (2027-01-02)
 
 ### alternera_plugin_sdk
