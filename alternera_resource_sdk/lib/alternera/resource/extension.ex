@@ -222,6 +222,15 @@ defmodule Alternera.Resource.Extension do
             "tenant may run them, as it may read, and the API serves them as a GET. Any other " <>
             "generic action needs the role that writes."
       ],
+      offline_actions: [
+        type: :keyword_list,
+        default: [],
+        doc:
+          "Actions of `read_only_actions` that can run while the host's database is away, each " <>
+            "with the resources it reads, which the host then keeps in memory: " <>
+            "`[convert: [Currency, ExchangeRate]]`. Such an action reads with " <>
+            "`Alternera.Resource.read/2` and `read_one/2` only."
+      ],
       screen: [
         type: :atom,
         doc: "A LiveComponent shown in place of the generated page; the same as `ui`'s `screen`."

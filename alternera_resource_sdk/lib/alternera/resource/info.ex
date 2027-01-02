@@ -134,6 +134,13 @@ defmodule Alternera.Resource.Info do
   @spec read_only_actions(module() | map()) :: [atom()]
   def read_only_actions(resource), do: opt(resource, :read_only_actions, []) || []
 
+  @doc """
+  The actions that can run while the host's database is away (`offline_actions`),
+  each with the resources it reads.
+  """
+  @spec offline_actions(module() | map()) :: [{atom(), [module()]}]
+  def offline_actions(resource), do: opt(resource, :offline_actions, []) || []
+
   @doc "The action names exposed to the MCP tools."
   @spec expose_mcp(module() | map()) :: [atom()]
   def expose_mcp(resource), do: Keyword.get(opt(resource, :expose, []) || [], :mcp, [])

@@ -4,6 +4,22 @@ Every change to a contract in this repository gets a line here, by package.
 A change to a `Provisional` module needs a line but no new major (see "What
 is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
 
+## Unreleased
+
+### alternera_resource_sdk
+
+Added:
+
+- `Alternera.Resource.read/2` and `read_one/2`: a read that the host can answer
+  from memory while its database is away, and the optional callback
+  `Alternera.Resource.Host.read/2` it asks.
+- The option `offline_actions` of `alternera_resource`: the read-only actions
+  that read only that way, each with the resources it reads
+  (`Alternera.Resource.Info.offline_actions/1`, contract rule 11).
+- `Alternera.Resource.InMemory`: answers a query from records in memory, for a
+  host.
+- `Alternera.Resource.Test.Host`: `put_database/1` and `without_database/1`.
+
 ## 0.10.10 (2027-01-02)
 
 ### alternera_plugin_sdk

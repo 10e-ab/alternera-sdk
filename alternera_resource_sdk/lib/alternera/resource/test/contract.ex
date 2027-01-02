@@ -179,6 +179,12 @@ defmodule Alternera.Resource.Test.Contract do
   @doc false
   def assert_rules(resource) do
     assert Verifiers.problems(resource) == []
+
+    for {action, read} <- Info.offline_actions(resource), module <- read do
+      assert Code.ensure_loaded?(module) and Info.resource?(module),
+             "offline_actions #{inspect(action)} of #{inspect(resource)} reads " <>
+               "#{inspect(module)}, which is not a resource of a package"
+    end
   end
 
   # `ash.codegen` writes an extensions migration whose `down` drops Ash's
