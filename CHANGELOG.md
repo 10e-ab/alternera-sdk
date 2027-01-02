@@ -4,7 +4,7 @@ Every change to a contract in this repository gets a line here, by package.
 A change to a `Provisional` module needs a line but no new major (see "What
 is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
 
-## Unreleased
+## 0.10.10 (2027-01-02)
 
 ### alternera_plugin_sdk
 
@@ -20,7 +20,7 @@ Added:
 - `Alternera.Plugin.Test.admin_panel_problems/1`, and the contract kit
   checks a plugin's panel with it.
 
-### alternera_plugin_editor
+### alternera_plugin_editor (0.10.4)
 
 Added:
 
