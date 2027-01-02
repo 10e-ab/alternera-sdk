@@ -4,6 +4,18 @@ Every change to a contract in this repository gets a line here, by package.
 A change to a `Provisional` module needs a line but no new major (see "What
 is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
 
+## 0.10.8 (2027-01-02)
+
+### alternera_plugin_sdk
+
+Added:
+
+- `Alternera.Plugin.JsonPathSeek`: finds, in a JSON body that arrives in
+  pieces, where the array a path of object keys names begins, and decodes
+  and writes the keys around it, so a step can stream that array.
+- `Alternera.Plugin.JsonOmit`: nulls and empty objects and arrays left out
+  of a JSON value, as the script steps' `omit_nulls` and `omit_empty` say.
+
 ## 0.10.7 (2027-01-01)
 
 ### alternera_plugin_sdk
