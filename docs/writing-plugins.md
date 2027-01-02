@@ -163,6 +163,40 @@ Without `settings: :cast` a plugin writes `init/1` itself, as before, and
 `editor/0` is required. `Alternera.Plugin` documents every callback; those
 it lists in `@optional_callbacks` may be left out.
 
+### The admin panel
+
+A plugin that holds something for the whole installation (files it loaded,
+a cache, a connection) may show it to whoever administers the installation,
+with what can be done about it: a panel of its own on the proxy's page of
+plugins, under the plugin's name. It is optional and provisional. The
+plugin adopts `Alternera.Plugin.Provisional.Admin` and names the panel:
+
+```elixir
+@behaviour Alternera.Plugin.Provisional.Admin
+
+@impl Alternera.Plugin.Provisional.Admin
+def admin_panel, do: MyPlugin.AdminPanel
+```
+
+The panel is a LiveComponent that starts with
+`use Alternera.Plugin.Editor.AdminPanel` (in `alternera_plugin_editor`),
+which documents its props. Four things to know before writing one:
+
+- The proxy shows it for the installation only, never for one tenant.
+- `read_only` says whether the user may act. The base refuses every event
+  while it is true, and it is true until the proxy says otherwise; the
+  panel draws no control that changes something then.
+- `held_steps/1` gives the plugin's own steps as every tenant's pipelines
+  hold them, with their settings, so a panel can name the pipelines an
+  action touches. The proxy reads every pipeline for it: ask once and
+  after a change, not on every render.
+- The proxy runs a panel apart from its page and mounts it again, new,
+  after it failed or the page reconnected: what a panel shows comes from
+  the plugin, not from what the panel held.
+
+The contract kit checks that `admin_panel/0` names a LiveComponent. A
+panel that does not is logged and not shown; the plugin is still listed.
+
 ### Installation settings
 
 Some settings belong to the installation, not to a step: what the process
@@ -508,7 +542,9 @@ no Gleam compiler.
   plugin compiled (`Cache`), HTTP calls out of the proxy (`Outbound`), host
   names a plugin claims (`Upstream`), named inputs (`Inputs`), what a played
   step saves (`SavedOutput`), a step's settings checked against the flow on
-  a save (`Checks`) and a step the proxy's response cache looks up
-  (`ResponseCache`). It works and Script and Validate are built on it, but
-  a release can change it with a line in [CHANGELOG.md](../CHANGELOG.md).
+  a save (`Checks`), a step the proxy's response cache looks up
+  (`ResponseCache`) and a plugin's panel for the installation's
+  administrator (`Admin`, with `Alternera.Plugin.Editor.AdminPanel`). It
+  works and Script and Validate are built on it, but a release can change
+  it with a line in [CHANGELOG.md](../CHANGELOG.md).
 - **Everything else:** possible, and unsupported.

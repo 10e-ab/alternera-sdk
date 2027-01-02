@@ -625,6 +625,14 @@ defmodule Alternera.Plugin.Test do
   end
 
   @doc """
+  What is wrong with a plugin's `admin_panel/0`
+  (`Alternera.Plugin.Provisional.Admin`), as messages, `[]` for a plugin
+  that defines none: it names a LiveComponent module that can be loaded.
+  """
+  @spec admin_panel_problems(module()) :: [String.t()]
+  defdelegate admin_panel_problems(plugin), to: Alternera.Plugin.Provisional.Admin, as: :problems
+
+  @doc """
   What is wrong with a `settings_schema/0` field (`t:Alternera.Plugin.schema_field/0`),
   as a list of messages; `[]` for a well-formed one.
   """

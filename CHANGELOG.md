@@ -4,6 +4,31 @@ Every change to a contract in this repository gets a line here, by package.
 A change to a `Provisional` module needs a line but no new major (see "What
 is promised" in [docs/writing-plugins.md](docs/writing-plugins.md)).
 
+## Unreleased
+
+### alternera_plugin_sdk
+
+Added:
+
+- `Alternera.Plugin.Provisional.Admin`: the optional `admin_panel/0`, by
+  which a plugin names a LiveComponent the host shows on its page of
+  plugins, for the installation; the types of what such a panel may read
+  (`t:holding/0`: the plugin's steps as the pipelines hold them, and
+  `t:steps/0`, the host's function that reads them); and
+  `panel/1` and `problems/1`, by which a host reads it. A panel that is no
+  LiveComponent is logged and not shown.
+- `Alternera.Plugin.Test.admin_panel_problems/1`, and the contract kit
+  checks a plugin's panel with it.
+
+### alternera_plugin_editor
+
+Added:
+
+- `Alternera.Plugin.Editor.AdminPanel`: what a panel builds on. `use` it
+  for `update/2`, the read-only guard (read only until the host says
+  otherwise) and the proxy's look; `props/0` lists what the host gives a
+  panel, and `held_steps/1` reads the plugin's steps through the host.
+
 ## 0.10.9 (2027-01-02)
 
 ### alternera_plugin_sdk

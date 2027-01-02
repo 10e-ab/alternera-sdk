@@ -241,6 +241,10 @@ defmodule Alternera.Plugin.Test.Contract do
           assert PluginTest.installation_problems(@contract_plugin) == []
         end
 
+        test "names an admin panel that is a LiveComponent, when it has one" do
+          assert PluginTest.admin_panel_problems(@contract_plugin) == []
+        end
+
         test "casts its settings from its schema, when it declares settings: :cast" do
           assert PluginTest.cast_problems(@contract_plugin, @contract_settings) == []
         end
