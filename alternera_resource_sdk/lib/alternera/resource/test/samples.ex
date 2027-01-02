@@ -42,7 +42,7 @@ defmodule Alternera.Resource.Test.Samples do
   end
 
   @doc "Creates a record of `resource` in `tenant` as `actor`, with its required parents."
-  @spec create!(module(), String.t(), term(), map(), non_neg_integer()) :: Ash.Resource.record()
+  @spec create!(module(), String.t(), term(), map(), non_neg_integer()) :: Ash.Resource.Record.t()
   def create!(resource, tenant, actor, samples \\ %{}, depth \\ 0) do
     action = Expose.primary_action(resource, :create)
 
