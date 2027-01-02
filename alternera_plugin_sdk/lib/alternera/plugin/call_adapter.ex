@@ -110,6 +110,7 @@ defmodule Alternera.Plugin.CallAdapter do
     :large_body_recording,
     :record_exchange,
     :record_execution,
+    :measure_memory,
     :response_decompression,
     :send_server_timing,
     :pipeline_calls_send_traceparent,
@@ -677,7 +678,7 @@ defmodule Alternera.Plugin.CallAdapter do
     * Configuration's overrides, last step wins: `retry_policy`,
       `timeout_ms`, `protocol_preference`, `spool_threshold_bytes`,
       `large_body_recording`, `record_exchange`, `record_execution`,
-      `response_decompression`, `send_server_timing`,
+      `measure_memory`, `response_decompression`, `send_server_timing`,
       `pipeline_calls_send_traceparent` and `error_detail`;
     * the recording's redactions, a list of names unioned over every
       step: `redact_headers`, `redact_query_params`, `redact_request_body`
