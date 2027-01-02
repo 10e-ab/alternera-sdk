@@ -9,16 +9,36 @@ defmodule Alternera.Plugin.Provisional.HeapPeakCollectionsTest do
   alias Alternera.Plugin.Location
   alias Alternera.Plugin.Provisional.HeapPeak
 
-  test "the collections of the process are counted, the full ones and their time too" do
-    meter = HeapPeak.start()
-    HeapPeak.watch(meter, self())
-    for _ <- 1..3, do: :erlang.garbage_collect(self(), type: :major)
-    for _ <- 1..2, do: :erlang.garbage_collect(self(), type: :minor)
-    reading = HeapPeak.finish(meter)
+  # `fun` in a process with room enough to collect only when it is told to,
+  # so its collections can be counted exactly.
+  defp roomy(fun) do
+    parent = self()
+    ref = make_ref()
+    run = fn -> send(parent, {ref, fun.()}) end
+    {_pid, monitor} = :erlang.spawn_opt(run, [:monitor, min_heap_size: 50_000])
 
-    assert reading.full_collections >= 3
-    assert reading.collections >= reading.full_collections + 2
-    assert reading.collections < 20
+    receive do
+      {^ref, result} ->
+        Process.demonitor(monitor, [:flush])
+        result
+
+      {:DOWN, ^monitor, :process, _pid, reason} ->
+        flunk("the metered process ended: #{inspect(reason)}")
+    end
+  end
+
+  test "the collections of the process are counted, the full ones and their time too" do
+    reading =
+      roomy(fn ->
+        meter = HeapPeak.start()
+        HeapPeak.watch(meter, self())
+        for _ <- 1..3, do: :erlang.garbage_collect(self(), type: :major)
+        for _ <- 1..2, do: :erlang.garbage_collect(self(), type: :minor)
+        HeapPeak.finish(meter)
+      end)
+
+    assert reading.full_collections == 3
+    assert reading.collections == 5
     assert is_integer(reading.collection_us) and reading.collection_us >= 0
     assert reading.peak_bytes > 0
   end
@@ -77,16 +97,19 @@ defmodule Alternera.Plugin.Provisional.HeapPeakCollectionsTest do
     assert Enum.all?(counts, &(&1 >= 5))
   end
 
-  test "a reading is whole for a process that ended, and for one that was killed" do
+  test "a process that ended leaves a whole reading, one that was killed what had arrived" do
     read = fn last ->
       meter = HeapPeak.start()
 
       {pid, monitor} =
-        spawn_monitor(fn ->
-          HeapPeak.watch(meter, self())
-          for _ <- 1..5, do: :erlang.garbage_collect()
-          last.(meter)
-        end)
+        :erlang.spawn_opt(
+          fn ->
+            HeapPeak.watch(meter, self())
+            for _ <- 1..5, do: :erlang.garbage_collect()
+            last.(meter)
+          end,
+          [:monitor, min_heap_size: 50_000]
+        )
 
       assert_receive {:DOWN, ^monitor, :process, ^pid, _reason}, 1_000
       HeapPeak.finish(meter)
@@ -94,7 +117,8 @@ defmodule Alternera.Plugin.Provisional.HeapPeakCollectionsTest do
 
     for _ <- 1..50 do
       assert %{full_collections: 5} = read.(&HeapPeak.done/1)
-      assert %{full_collections: 5} = read.(fn _meter -> exit(:kill) end)
+      assert %{full_collections: seen} = read.(fn _meter -> Process.exit(self(), :kill) end)
+      assert seen in 0..5
     end
   end
 
@@ -113,15 +137,18 @@ defmodule Alternera.Plugin.Provisional.HeapPeakCollectionsTest do
   end
 
   test "two meters of one process each count from their own start" do
-    outer = HeapPeak.start()
-    HeapPeak.watch(outer, self())
-    :erlang.garbage_collect()
-    inner = HeapPeak.start()
-    HeapPeak.watch(inner, self())
-    :erlang.garbage_collect()
-    inner = HeapPeak.finish(inner)
-    :erlang.garbage_collect()
-    outer = HeapPeak.finish(outer)
+    {inner, outer} =
+      roomy(fn ->
+        outer = HeapPeak.start()
+        HeapPeak.watch(outer, self())
+        :erlang.garbage_collect()
+        inner = HeapPeak.start()
+        HeapPeak.watch(inner, self())
+        :erlang.garbage_collect()
+        inner = HeapPeak.finish(inner)
+        :erlang.garbage_collect()
+        {inner, HeapPeak.finish(outer)}
+      end)
 
     assert inner.full_collections == 1
     assert outer.full_collections == 3
